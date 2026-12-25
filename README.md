@@ -30,7 +30,7 @@ You need Node.js 22 and Docker (or your own PostgreSQL).
 ```bash
 npm install
 docker compose up -d
-cp .env.example backend/.env      # then fill in JWT_SECRET
+cp .env.example backend/.env      # the defaults work on your own computer
 node backend/scripts/deploy-db.js # creates the tables and the guides
 npm run dev                       # http://localhost:5173
 ```
@@ -49,7 +49,7 @@ npm test
 
 1. Import the repository. `vercel.json` already has the settings.
 2. Under **Storage**, create a Neon Postgres database and connect it. That sets `DATABASE_URL`.
-3. Under **Settings > Environment Variables**, add `JWT_SECRET` and the keys you want from `.env.example`.
+3. Under **Settings > Environment Variables**, add the keys you want from `.env.example`.
 4. Redeploy. Each deployment updates the tables and adds any missing guides.
 
 ## Free and Premium

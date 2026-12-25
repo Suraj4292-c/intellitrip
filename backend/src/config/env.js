@@ -3,6 +3,7 @@
  * Optional services report `isConfigured`, and the features that need them are
  * switched off (never simulated) when the settings are missing.
  */
+const { createHmac } = require('node:crypto');
 require('dotenv').config();
 
 const isProduction = process.env.NODE_ENV === 'production';
@@ -17,6 +18,17 @@ const list = (value) =>
     .map((v) => v.trim().toLowerCase())
     .filter(Boolean);
 
+/**
+ * Signs login sessions. Without JWT_SECRET it is derived from the database address, which holds a
+ * long random password that only the server knows. Changing that password then logs everyone out.
+ */
+function jwtSecret() {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (!isProduction) return 'local_development_secret';
+  // No other fallback: a guessable secret would let anyone sign in as anyone.
+  return process.env.DATABASE_URL ? createHmac('sha256', process.env.DATABASE_URL).update('intellitrip login sessions').digest('hex') : null;
+}
+
 const config = {
   isProduction,
   isTest: process.env.NODE_ENV === 'test',
@@ -25,8 +37,7 @@ const config = {
   clientUrl: process.env.CLIENT_URL || (isProduction ? false : 'http://localhost:5173'),
 
   auth: {
-    // No fallback in production: a guessable secret would let anyone sign in as anyone.
-    jwtSecret: process.env.JWT_SECRET || (isProduction ? null : 'local_development_secret'),
+    jwtSecret: jwtSecret(),
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
     bcryptRounds: int(process.env.BCRYPT_SALT_ROUNDS, 10),
     otpExpiryMinutes: 10,

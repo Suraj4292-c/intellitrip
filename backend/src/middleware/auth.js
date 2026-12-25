@@ -5,7 +5,7 @@ const prisma = require('../utils/prisma');
 const { roleFor } = require('../services/plans');
 
 function secret() {
-  if (!config.auth.jwtSecret) throw ApiError.serviceUnavailable('Sign-in is not set up on this server (JWT_SECRET is missing).');
+  if (!config.auth.jwtSecret) throw ApiError.serviceUnavailable('Sign-in is not set up on this server (the database is not connected).');
   return config.auth.jwtSecret;
 }
 
