@@ -16,6 +16,8 @@ export default function LoadingSequence() {
   const { t } = useTranslation();
   const [current, setCurrent] = useState(0);
   useEffect(() => {
+    // The form that started this may have been scrolled down.
+    window.scrollTo(0, 0);
     const timer = setInterval(() => setCurrent((i) => Math.min(i + 1, STEPS.length - 1)), 2500);
     return () => clearInterval(timer);
   }, []);
