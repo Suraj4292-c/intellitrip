@@ -50,9 +50,9 @@ const config = {
 
   ai: {
     apiKey: process.env.GEMINI_API_KEY || '',
-    // Tried in order, so a retired or overloaded model does not stop the planner.
+    // Brought in one after another, so a slow, retired or overloaded model does not stop the planner.
     models: [
-      ...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].filter(Boolean)),
+      ...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'].filter(Boolean)),
     ],
     get isConfigured() {
       return Boolean(this.apiKey);
