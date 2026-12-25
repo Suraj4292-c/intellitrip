@@ -84,7 +84,7 @@ export default function Plan({ itinerary, onChanged, reload }) {
   };
 
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_24rem]">
       <div>
         {summary && <p className="mb-6 max-w-prose text-xl">{summary}</p>}
         <div className="mb-6 flex gap-2 overflow-x-auto p-1" role="group" aria-label={t('Days')}>

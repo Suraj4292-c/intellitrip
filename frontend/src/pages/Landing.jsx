@@ -77,7 +77,7 @@ export default function Landing() {
     <>
       <section className="relative overflow-hidden bg-[#dcebe8]">
         <Landscape />
-        <div className="relative mx-auto grid max-w-page gap-8 px-4 pt-10 sm:px-6 lg:grid-cols-[1fr_auto] lg:gap-16 lg:pt-16">
+        <div className="relative mx-auto grid max-w-page grid-cols-1 gap-8 px-4 pt-10 sm:px-6 lg:grid-cols-[1fr_auto] lg:gap-16 lg:pt-16">
           <div className="lg:pb-20">
             <h1 className="max-w-xl text-[2.75rem] font-extrabold leading-[1.02] [font-stretch:118%] sm:text-6xl">{t('Plan less. Travel more.')}</h1>
             <p className="mt-4 max-w-lg text-xl">{t('Tell us where you are going in India and get a plan for every day, with the places most visitors miss.')}</p>

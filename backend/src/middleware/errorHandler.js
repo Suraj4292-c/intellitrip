@@ -9,7 +9,11 @@ function notFoundHandler(req, res, next) {
 /** Turns any error into the same JSON shape, without exposing internals. */
 function describe(err) {
   if (err instanceof ZodError) {
-    const details = err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }));
+    const details = err.issues.map((i) => ({
+      path: i.path.join('.'),
+      // Zod's own wording ("expected number, received undefined") means nothing to a traveller.
+      message: i.message.startsWith('Invalid input') ? 'Fill this in' : i.message,
+    }));
     return { status: 400, message: details[0]?.message || 'Check the details and try again.', details };
   }
   if (err instanceof ApiError) return { status: err.statusCode, message: err.message, details: err.details };

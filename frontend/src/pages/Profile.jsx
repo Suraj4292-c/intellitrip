@@ -113,7 +113,7 @@ export default function Profile() {
   return (
     <div className="page">
       <h1 className="mb-6">{t('Profile')}</h1>
-      <div className="grid gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[22rem_minmax(0,1fr)] lg:items-start">
         <div className="space-y-6"><PlanCard /><Details /></div>
         <Preferences />
       </div>

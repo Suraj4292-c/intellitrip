@@ -114,7 +114,7 @@ export default function Expenses({ trip }) {
   return (
     <>
       {items.length ? (
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
           <section>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2>{t('Expenses')}</h2>{addButton}</div>
             <ul className="space-y-3">
