@@ -1,112 +1,84 @@
 /**
- * Centralised environment configuration.
- * Every other module should read config from here instead of calling
- * `process.env.X` directly - this keeps defaults and "is this feature
- * configured?" checks in one place, and makes it trivial to see which
- * integrations are running in DEVELOPMENT MODE (mock providers).
+ * Central configuration. Everything else reads settings from here.
+ * Optional services report `isConfigured`, and the features that need them are
+ * switched off (never simulated) when the settings are missing.
  */
 require('dotenv').config();
 
-const bool = (val, fallback = false) => {
-  if (val === undefined || val === null || val === '') return fallback;
-  return ['true', '1', 'yes', 'on'].includes(String(val).toLowerCase());
+const isProduction = process.env.NODE_ENV === 'production';
+
+const int = (value, fallback) => {
+  const parsed = parseInt(value, 10);
+  return Number.isFinite(parsed) ? parsed : fallback;
 };
+const list = (value) =>
+  (value || '')
+    .split(',')
+    .map((v) => v.trim().toLowerCase())
+    .filter(Boolean);
 
 const config = {
-  nodeEnv: process.env.NODE_ENV || 'development',
-  isProduction: process.env.NODE_ENV === 'production',
+  isProduction,
   isTest: process.env.NODE_ENV === 'test',
-  port: parseInt(process.env.PORT || '5000', 10),
-  clientUrl: process.env.CLIENT_URL || 'http://localhost:5173',
-
-  database: {
-    url: process.env.DATABASE_URL,
-  },
+  port: int(process.env.PORT, 5000),
+  // Only needed when the web app is served from a different origin than the API.
+  clientUrl: process.env.CLIENT_URL || (isProduction ? false : 'http://localhost:5173'),
 
   auth: {
-    jwtSecret: process.env.JWT_SECRET || 'dev_insecure_secret_change_me',
+    // No fallback in production: a guessable secret would let anyone sign in as anyone.
+    jwtSecret: process.env.JWT_SECRET || (isProduction ? null : 'local_development_secret'),
     jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
-    jwtRefreshSecret: process.env.JWT_REFRESH_SECRET || 'dev_insecure_refresh_secret_change_me',
-    jwtRefreshExpiresIn: process.env.JWT_REFRESH_EXPIRES_IN || '30d',
-    bcryptSaltRounds: parseInt(process.env.BCRYPT_SALT_ROUNDS || '10', 10),
-    otpExpiryMinutes: parseInt(process.env.OTP_EXPIRY_MINUTES || '10', 10),
-    otpLength: parseInt(process.env.OTP_LENGTH || '6', 10),
+    bcryptRounds: int(process.env.BCRYPT_SALT_ROUNDS, 10),
+    otpExpiryMinutes: 10,
   },
+
+  // Accounts that get Premium once their email address is verified.
+  premiumEmails: () => list(process.env.PREMIUM_EMAILS),
+  // Accounts that get the admin area once their email address is verified.
+  adminEmails: () => list(process.env.ADMIN_EMAILS),
 
   ai: {
-    geminiApiKey: process.env.GEMINI_API_KEY || '',
-    geminiModel: process.env.GEMINI_MODEL || 'gemini-1.5-flash',
+    apiKey: process.env.GEMINI_API_KEY || '',
+    // Tried in order, so a retired or overloaded model does not stop the planner.
+    models: [
+      ...new Set([process.env.GEMINI_MODEL, 'gemini-flash-latest', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'].filter(Boolean)),
+    ],
     get isConfigured() {
-      return Boolean(process.env.GEMINI_API_KEY);
-    },
-  },
-
-  maps: {
-    apiKey: process.env.GOOGLE_MAPS_API_KEY || '',
-    get isConfigured() {
-      return Boolean(process.env.GOOGLE_MAPS_API_KEY);
-    },
-  },
-
-  weather: {
-    apiKey: process.env.OPENWEATHER_API_KEY || '',
-    get isConfigured() {
-      return Boolean(process.env.OPENWEATHER_API_KEY);
+      return Boolean(this.apiKey);
     },
   },
 
   email: {
-    apiKey: process.env.EMAIL_API_KEY || '',
-    from: process.env.EMAIL_FROM || 'IntelliTrip <no-reply@intellitrip.dev>',
-    smtpHost: process.env.SMTP_HOST || '',
-    smtpPort: parseInt(process.env.SMTP_PORT || '587', 10),
-    smtpUser: process.env.SMTP_USER || '',
-    smtpPass: process.env.SMTP_PASS || '',
+    host: process.env.SMTP_HOST || 'smtp.gmail.com',
+    port: int(process.env.SMTP_PORT, 465),
+    user: process.env.SMTP_USER || '',
+    // Google shows app passwords in groups of four; the spaces are not part of them.
+    pass: (process.env.SMTP_PASS || '').replace(/\s+/g, ''),
+    from: process.env.EMAIL_FROM || `IntelliTrip <${process.env.SMTP_USER || ''}>`,
     get isConfigured() {
-      return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+      return Boolean(this.user && this.pass);
     },
   },
 
   sms: {
-    apiKey: process.env.SMS_API_KEY || '',
     accountSid: process.env.SMS_ACCOUNT_SID || '',
     authToken: process.env.SMS_AUTH_TOKEN || '',
     fromNumber: process.env.SMS_FROM_NUMBER || '',
     get isConfigured() {
-      return Boolean(process.env.SMS_ACCOUNT_SID && process.env.SMS_AUTH_TOKEN && process.env.SMS_FROM_NUMBER);
+      return Boolean(this.accountSid && this.authToken && this.fromNumber);
     },
   },
 
-  booking: {
-    apiKey: process.env.BOOKING_API_KEY || '',
-    secret: process.env.BOOKING_SECRET || '',
-    flightProvider: process.env.FLIGHT_PROVIDER || 'mock',
-    hotelProvider: process.env.HOTEL_PROVIDER || 'mock',
-    cabProvider: process.env.CAB_PROVIDER || 'mock',
-    amadeus: {
-      clientId: process.env.AMADEUS_CLIENT_ID || '',
-      clientSecret: process.env.AMADEUS_CLIENT_SECRET || '',
-    },
-  },
-
-  payment: {
-    provider: process.env.PAYMENT_PROVIDER || 'mock',
-    apiKey: process.env.PAYMENT_API_KEY || '',
-    secret: process.env.PAYMENT_SECRET || '',
-    razorpay: {
-      keyId: process.env.RAZORPAY_KEY_ID || '',
-      keySecret: process.env.RAZORPAY_KEY_SECRET || '',
-      webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET || '',
-    },
+  razorpay: {
+    keyId: process.env.RAZORPAY_KEY_ID || '',
+    keySecret: process.env.RAZORPAY_KEY_SECRET || '',
+    premiumPriceInr: int(process.env.PREMIUM_PRICE_INR, 0),
     get isConfigured() {
-      return Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET);
+      return Boolean(this.keyId && this.keySecret && this.premiumPriceInr > 0);
     },
   },
 
-  rateLimit: {
-    windowMs: 15 * 60 * 1000,
-    max: parseInt(process.env.RATE_LIMIT_MAX || '300', 10),
-  },
+  rateLimitMax: int(process.env.RATE_LIMIT_MAX, 300),
 };
 
 module.exports = config;

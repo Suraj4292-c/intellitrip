@@ -1,95 +1,117 @@
-const request = require('supertest');
-const app = require('../src/app');
-const prisma = require('../src/utils/prisma');
-const { createAuthedUser } = require('./helpers/testUser');
+jest.mock('../src/integrations/gemini', () => ({ generateJson: jest.fn() }));
+jest.mock('../src/integrations/weather', () => ({ getForecast: jest.fn() }));
+jest.mock('../src/integrations/geo', () => ({ geocode: jest.fn(), getDrive: jest.fn() }));
 
-let authedUser;
+const { generateJson } = require('../src/integrations/gemini');
+const { getForecast } = require('../src/integrations/weather');
+const geo = require('../src/integrations/geo');
+const prisma = require('../src/utils/prisma');
+const { createClient, cleanUp } = require('./helpers/testUser');
+
+let destination;
+let place;
+const request = { destination: 'testpur', startDate: '2027-03-10', endDate: '2027-03-11', travelers: 2 };
+const activity = (extra) => ({ name: 'Walk', startTime: '09:00 AM', estimatedCost: 100, type: 'popular', ...extra });
+const aiPlan = (days) => ({ tripTitle: 'Two days in Testpur', summary: 'Short', estimatedBudget: 9000, days });
 
 beforeAll(async () => {
-  authedUser = await createAuthedUser();
-  // Make sure the seed destination exists for a deterministic test (in case
-  // `prisma db seed` hasn't been run against the test DB).
-  await prisma.destination.upsert({
-    where: { slug: 'goa' },
-    update: {},
-    create: {
-      name: 'Goa',
-      slug: 'goa',
-      state: 'Goa',
-      description: 'Test seed destination',
-      latitude: 15.2993,
-      longitude: 74.124,
-      avgDailyBudgetInr: 3000,
+  await prisma.destination.deleteMany({ where: { slug: 'testpur' } });
+  destination = await prisma.destination.create({
+    data: {
+      name: 'Testpur', slug: 'testpur', description: 'A test town', latitude: 20, longitude: 75, avgDailyBudgetInr: 1000,
+      places: { create: Array.from({ length: 5 }, (_, i) => ({ name: `Place ${i}`, description: 'Nice', latitude: 20 + i / 100, longitude: 75 })) },
     },
+    include: { places: true },
   });
+  [place] = destination.places;
 });
-
+beforeEach(() => {
+  generateJson.mockReset();
+  getForecast.mockReset().mockResolvedValue([
+    { date: '2027-03-09', condition: 'Snow', minC: 1, maxC: 2 },
+    { date: '2027-03-11', condition: 'Rain', minC: 18, maxC: 27 },
+  ]);
+  geo.geocode.mockReset().mockResolvedValue(null);
+});
 afterAll(async () => {
-  await prisma.trip.deleteMany({ where: { userId: authedUser.user.id } });
-  await prisma.user.delete({ where: { id: authedUser.user.id } });
-  await prisma.$disconnect();
+  await prisma.destination.delete({ where: { id: destination.id } });
+  await cleanUp();
 });
 
-describe('AI planner (DEVELOPMENT MODE - no GEMINI_API_KEY in test env)', () => {
-  let tripId;
-
-  test('POST /api/ai/plan requires authentication', async () => {
-    const res = await request(app).post('/api/ai/plan').send({});
-    expect(res.status).toBe(401);
+test('an AI plan is saved with real dates, weather for the right day and only known places linked', async () => {
+  const client = await createClient();
+  const madeUp = '00000000-0000-4000-8000-000000000000';
+  generateJson.mockResolvedValue({
+    model: 'test-model',
+    json: aiPlan([
+      { title: 'One', activities: [activity({ placeId: place.id, latitude: 1, longitude: 1 })] },
+      { title: 'Two', activities: [activity({ placeId: madeUp, type: 'hidden_gem' }), activity({ latitude: 999 })] },
+    ]),
   });
+  const res = await client.post('/ai/plan', request);
+  expect(res.status).toBe(201);
+  const { itinerary } = res.body.data;
+  expect(itinerary).toMatchObject({ isAiGenerated: true, destination: 'Testpur', startDate: '2027-03-10' });
+  expect(itinerary.days.map((d) => [d.date, d.weatherSummary])).toEqual([['2027-03-10', null], ['2027-03-11', 'Rain, 18 to 27°C']]);
+  expect(itinerary.days[0].activities[0]).toMatchObject({ placeId: place.id, latitude: place.latitude });
+  expect(itinerary.days[1].activities[0]).toMatchObject({ placeId: null, type: 'custom' });
+  expect(itinerary.days[1].activities[1].latitude).toBeNull();
+});
 
-  test('POST /api/ai/plan generates and persists a structured itinerary', async () => {
-    const res = await request(app)
-      .post('/api/ai/plan')
-      .set('Authorization', `Bearer ${authedUser.token}`)
-      .send({
-        destination: 'Goa',
-        startDate: '2026-12-10',
-        endDate: '2026-12-12',
-        travelers: 2,
-        budgetInr: 20000,
-        interests: ['beaches', 'adventure'],
-        saveTrip: true,
-      });
+test('when AI fails, a plan from our guide is made, marked as such and not counted', async () => {
+  const client = await createClient();
+  generateJson.mockRejectedValue(new Error('overloaded'));
+  const res = await client.post('/ai/plan', request);
+  expect(res.status).toBe(201);
+  const { itinerary } = res.body.data;
+  expect(itinerary.isAiGenerated).toBe(false);
+  const names = itinerary.days.flatMap((d) => d.activities.map((a) => a.name));
+  expect(names).toHaveLength(5);
+  expect(new Set(names).size).toBe(5);
+  expect(await prisma.aiUsage.count({ where: { userId: client.user.id } })).toBe(0);
+});
 
-    expect(res.status).toBe(200);
-    expect(res.body.data.usedFallback).toBe(true); // no GEMINI_API_KEY in test env
-    expect(res.body.data.itinerary.days.length).toBe(3);
-    expect(res.body.data.itinerary.days[0].activities.length).toBeGreaterThan(0);
-    expect(res.body.data.tripId).toBeDefined();
-    tripId = res.body.data.tripId;
-  });
+test('when AI fails and there is no guide, it says so instead of inventing a plan', async () => {
+  const client = await createClient();
+  generateJson.mockResolvedValue({ model: 'm', json: { nonsense: true } });
+  const res = await client.post('/ai/plan', { ...request, destination: 'Nowhere' });
+  expect(res.status).toBe(503);
+  expect(await prisma.trip.count({ where: { userId: client.user.id } })).toBe(0);
+});
 
-  test('generated itinerary passes Zod validation shape (activities have coordinates/cost)', async () => {
-    const trip = await prisma.trip.findUnique({ where: { id: tripId }, include: { days: { include: { items: true } } } });
-    expect(trip.days.length).toBe(3);
-    for (const day of trip.days) {
-      for (const item of day.items) {
-        expect(typeof item.name).toBe('string');
-        expect(typeof item.estimatedCostInr).toBe('number');
-      }
-    }
-  });
+test('Free accounts are limited to 5 plans a day and 7 days; Premium is not', async () => {
+  const free = await createClient();
+  const premium = await createClient({ isPremium: true });
+  const usage = { data: Array.from({ length: 5 }, () => ({ userId: free.user.id })) };
+  await prisma.aiUsage.createMany(usage);
+  await prisma.aiUsage.createMany({ data: usage.data.map(() => ({ userId: premium.user.id })) });
+  generateJson.mockRejectedValue(new Error('down'));
+  const long = { ...request, endDate: '2027-03-20' };
+  expect((await free.post('/ai/plan', long)).status).toBe(400);
+  expect((await free.post('/ai/plan', request)).status).toBe(429);
+  expect((await premium.post('/ai/plan', long)).status).toBe(201);
+});
 
-  test('POST /api/ai/replan applies a "make it cheaper" instruction', async () => {
-    const before = await prisma.trip.findUnique({ where: { id: tripId } });
+test('changing a plan replaces its days, and a failed change leaves it alone', async () => {
+  const client = await createClient();
+  generateJson.mockRejectedValue(new Error('down'));
+  const { tripId } = (await client.post('/ai/plan', request)).body.data.itinerary;
+  const change = { tripId, instruction: 'Make it one day' };
 
-    const res = await request(app)
-      .post('/api/ai/replan')
-      .set('Authorization', `Bearer ${authedUser.token}`)
-      .send({ tripId, instruction: 'Make it cheaper', language: 'en' });
+  expect((await client.post('/ai/replan', change)).status).toBe(503);
+  expect((await client.get(`/trips/${tripId}`)).body.data.itinerary.days).toHaveLength(2);
 
-    expect(res.status).toBe(200);
-    expect(res.body.data.itinerary.estimatedBudget).toBeLessThan(before.estimatedBudgetInr);
-  });
+  generateJson.mockResolvedValue({ model: 'm', json: aiPlan([{ title: 'Only', activities: [activity()] }]) });
+  const res = await client.post('/ai/replan', change);
+  expect(res.body.data.itinerary).toMatchObject({ destination: 'Testpur', endDate: '2027-03-10' });
+  expect(res.body.data.itinerary.days).toHaveLength(1);
 
-  test('POST /api/ai/replan rejects a trip belonging to another user', async () => {
-    const other = await createAuthedUser();
-    const res = await request(app)
-      .post('/api/ai/replan')
-      .set('Authorization', `Bearer ${other.token}`)
-      .send({ tripId, instruction: 'Add adventure' });
-    expect(res.status).toBe(404);
-    await prisma.user.delete({ where: { id: other.user.id } });
-  });
+  const stranger = await createClient();
+  expect((await stranger.post('/ai/replan', change)).status).toBe(404);
+});
+
+test('impossible dates are rejected', async () => {
+  const client = await createClient();
+  expect((await client.post('/ai/plan', { ...request, endDate: '2027-03-01' })).status).toBe(400);
+  expect((await client.post('/ai/plan', { ...request, startDate: '2027-13-45' })).status).toBe(400);
 });

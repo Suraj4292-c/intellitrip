@@ -1,28 +1,24 @@
 const expenseService = require('../services/expenseService');
 
 async function create(req, res) {
-  const expense = await expenseService.createExpense({ userId: req.user.id, ...req.body });
-  res.status(201).json({ success: true, message: 'Expense recorded', data: { expense } });
+  res.status(201).json({ success: true, data: { expense: await expenseService.createExpense(req.user.id, req.body) } });
 }
 
 async function listForTrip(req, res) {
-  const items = await expenseService.listForTrip(req.user.id, req.params.tripId);
-  res.json({ success: true, data: { items } });
+  res.json({ success: true, data: { items: await expenseService.listForTrip(req.user.id, req.params.tripId) } });
 }
 
 async function summary(req, res) {
-  const summaryData = await expenseService.getSummary(req.user.id, req.params.tripId);
-  res.json({ success: true, data: summaryData });
+  res.json({ success: true, data: await expenseService.getSummary(req.user.id, req.params.tripId) });
 }
 
 async function settleSplit(req, res) {
-  const split = await expenseService.settleSplit(req.user.id, req.params.splitId, req.body.isSettled);
-  res.json({ success: true, data: { split } });
+  res.json({ success: true, data: { split: await expenseService.settleSplit(req.user.id, req.params.splitId, req.body.isSettled) } });
 }
 
 async function remove(req, res) {
   await expenseService.remove(req.user.id, req.params.id);
-  res.json({ success: true, message: 'Expense deleted' });
+  res.json({ success: true });
 }
 
 module.exports = { create, listForTrip, summary, settleSplit, remove };

@@ -1,33 +1,46 @@
-const bookingService = require('../services/bookingService');
+/** Records of what the traveller booked with airlines, railways, hotels and others. */
+const prisma = require('../utils/prisma');
+const ApiError = require('../utils/ApiError');
 
-async function search(req, res) {
-  const { category, ...params } = req.body;
-  const result = await bookingService.search(category, params);
-  res.json({
-    success: true,
-    message: result.provider === 'mock' ? 'Results from DEVELOPMENT MODE mock provider (no live inventory configured for this category).' : 'Live results',
-    data: result,
-  });
+const include = { trip: { select: { id: true, title: true } } };
+
+async function assertOwn(req) {
+  const booking = await prisma.booking.findFirst({ where: { id: req.params.id, userId: req.user.id } });
+  if (!booking) throw ApiError.notFound('That booking could not be found.');
 }
 
 async function create(req, res) {
-  const booking = await bookingService.createBooking({ userId: req.user.id, ...req.body });
-  res.status(201).json({ success: true, message: 'Booking created (pending payment)', data: { booking } });
+  const { startDate, endDate, ...rest } = req.body;
+  if (rest.tripId && !(await prisma.trip.findFirst({ where: { id: rest.tripId, userId: req.user.id } }))) {
+    throw ApiError.notFound('That trip could not be found.');
+  }
+  const booking = await prisma.booking.create({
+    data: { ...rest, userId: req.user.id, startDate: startDate && new Date(startDate), endDate: endDate && new Date(endDate) },
+    include,
+  });
+  res.status(201).json({ success: true, data: { booking } });
 }
 
 async function list(req, res) {
-  const bookings = await bookingService.listForUser(req.user.id, req.query);
-  res.json({ success: true, data: { items: bookings } });
+  const tripId = typeof req.query.tripId === 'string' ? req.query.tripId : undefined;
+  const items = await prisma.booking.findMany({
+    where: { userId: req.user.id, tripId },
+    include,
+    orderBy: [{ startDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }],
+  });
+  res.json({ success: true, data: { items } });
 }
 
-async function getById(req, res) {
-  const booking = await bookingService.getById(req.user.id, req.params.id);
+async function update(req, res) {
+  await assertOwn(req);
+  const booking = await prisma.booking.update({ where: { id: req.params.id }, data: req.body, include });
   res.json({ success: true, data: { booking } });
 }
 
-async function cancel(req, res) {
-  const booking = await bookingService.cancel(req.user.id, req.params.id);
-  res.json({ success: true, message: 'Booking cancelled', data: { booking } });
+async function remove(req, res) {
+  await assertOwn(req);
+  await prisma.booking.delete({ where: { id: req.params.id } });
+  res.json({ success: true });
 }
 
-module.exports = { search, create, list, getById, cancel };
+module.exports = { create, list, update, remove };

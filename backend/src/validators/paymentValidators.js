@@ -1,21 +1,5 @@
 const { z } = require('zod');
 
-const createOrderSchema = z.object({
-  bookingId: z.string().uuid(),
-  method: z.enum(['UPI', 'CARD', 'NETBANKING', 'WALLET']).default('UPI'),
-  upiApp: z.enum(['gpay', 'phonepe', 'paytm', 'other']).optional(),
-});
+const id = z.string().min(1).max(100);
 
-const verifyPaymentSchema = z.object({
-  paymentRecordId: z.string().uuid(),
-  providerOrderId: z.string(),
-  providerPaymentId: z.string(),
-  providerSignature: z.string().optional(),
-});
-
-const mockCompleteSchema = z.object({
-  paymentRecordId: z.string().uuid(),
-  outcome: z.enum(['success', 'failure']).default('success'),
-});
-
-module.exports = { createOrderSchema, verifyPaymentSchema, mockCompleteSchema };
+module.exports = { confirmPaymentSchema: z.object({ orderId: id, paymentId: id, signature: z.string().regex(/^[0-9a-f]{64}$/) }) };

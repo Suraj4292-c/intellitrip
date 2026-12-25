@@ -2,56 +2,45 @@ const bcrypt = require('bcryptjs');
 const prisma = require('../utils/prisma');
 const config = require('../config/env');
 const ApiError = require('../utils/ApiError');
-const { signAccessToken, signRefreshToken } = require('../middleware/auth');
+const { planFor, roleFor } = require('./plans');
 
+/** The account as the browser may see it. */
 function toSafeUser(user) {
-  const { passwordHash, ...safe } = user;
-  return safe;
+  const { passwordHash, tokenVersion, isPremium, ...safe } = user;
+  return { ...safe, role: roleFor(user), plan: planFor(user) };
 }
+
+const hashPassword = (password) => bcrypt.hash(password, config.auth.bcryptRounds);
 
 async function registerUser({ fullName, email, mobile, password }) {
-  const existing = await prisma.user.findFirst({ where: { OR: [{ email }, { mobile }] } });
-  if (existing) {
-    throw ApiError.conflict(
-      existing.email === email ? 'An account with this email already exists' : 'An account with this mobile number already exists'
-    );
+  const existing = await prisma.user.findFirst({ where: { OR: [{ email }, ...(mobile ? [{ mobile }] : [])] } });
+  if (existing?.email === email) {
+    throw ApiError.conflict('An account with this email already exists. Log in, or reset the password if you forgot it.');
   }
+  if (existing) throw ApiError.conflict('An account with this mobile number already exists.');
 
-  const passwordHash = await bcrypt.hash(password, config.auth.bcryptSaltRounds);
-  const user = await prisma.user.create({
-    data: {
-      fullName,
-      email,
-      mobile,
-      passwordHash,
-      preferences: { create: {} },
-    },
+  return prisma.user.create({
+    data: { fullName, email, mobile: mobile || null, passwordHash: await hashPassword(password), preferences: { create: {} } },
   });
-  return toSafeUser(user);
-}
-
-async function markVerified({ destination, channel }) {
-  const field = channel === 'EMAIL' ? { email: destination } : { mobile: destination };
-  const user = await prisma.user.findFirst({ where: field });
-  if (!user) return null;
-
-  const updateField = channel === 'EMAIL' ? { isEmailVerified: true } : { isMobileVerified: true };
-  return prisma.user.update({ where: { id: user.id }, data: updateField });
 }
 
 async function loginUser({ identifier, password }) {
-  const user = await prisma.user.findFirst({
-    where: { OR: [{ email: identifier.toLowerCase() }, { mobile: identifier }] },
-  });
-  if (!user) throw ApiError.unauthorized('Invalid credentials');
-  if (!user.isActive) throw ApiError.forbidden('This account has been deactivated');
-
-  const isMatch = await bcrypt.compare(password, user.passwordHash);
-  if (!isMatch) throw ApiError.unauthorized('Invalid credentials');
-
-  const accessToken = signAccessToken(user);
-  const refreshToken = signRefreshToken(user);
-  return { user: toSafeUser(user), accessToken, refreshToken };
+  const user = await prisma.user.findFirst({ where: { OR: [{ email: identifier.toLowerCase() }, { mobile: identifier }] } });
+  if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
+    throw ApiError.unauthorized('That email or mobile number and password do not match.');
+  }
+  if (!user.isActive) throw ApiError.forbidden('This account has been deactivated.');
+  return user;
 }
 
-module.exports = { registerUser, markVerified, loginUser, toSafeUser };
+const markVerified = (id, channel) =>
+  prisma.user.update({ where: { id }, data: channel === 'EMAIL' ? { isEmailVerified: true } : { isMobileVerified: true } });
+
+/** Sets a new password after an emailed code, and signs out every existing session. */
+const resetPassword = async (id, password) =>
+  prisma.user.update({
+    where: { id },
+    data: { passwordHash: await hashPassword(password), isEmailVerified: true, tokenVersion: { increment: 1 } },
+  });
+
+module.exports = { registerUser, loginUser, markVerified, resetPassword, toSafeUser };

@@ -1,5 +1,8 @@
 const router = require('express').Router();
+const system = require('../controllers/systemController');
 
+router.get('/health', system.health);
+router.get('/features', system.features);
 router.use('/auth', require('./authRoutes'));
 router.use('/users', require('./userRoutes'));
 router.use('/destinations', require('./destinationRoutes'));

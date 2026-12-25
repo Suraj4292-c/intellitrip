@@ -1,11 +1,10 @@
 const { z } = require('zod');
+const { mobile } = require('./authValidators');
 
-const createContactSchema = z.object({
-  tripId: z.string().uuid().optional(),
-  name: z.string().min(1),
-  relation: z.string().optional(),
-  phone: z.string().min(6),
-  isPrimary: z.boolean().default(false),
-});
-
-module.exports = { createContactSchema };
+module.exports = {
+  createContactSchema: z.object({
+    name: z.string().trim().min(1, 'Enter a name').max(80),
+    relation: z.string().trim().max(40).optional(),
+    phone: mobile.refine((v) => v !== '', 'Enter a phone number'),
+  }),
+};

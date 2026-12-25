@@ -1,99 +1,117 @@
 const prisma = require('../utils/prisma');
 const ApiError = require('../utils/ApiError');
 
-async function createExpense({ userId, tripId, category, title, amountInr, notes, spentAt, splitType, splitMemberIds, customSplits }) {
-  const trip = await prisma.trip.findFirst({ where: { id: tripId, userId }, include: { members: true } });
-  if (!trip) throw ApiError.notFound('Trip not found');
+/** The account owner in splits and balances. Everyone else is a trip member id. */
+const ME = 'me';
 
-  let splitsData = [];
-  if (splitType === 'CUSTOM' && customSplits?.length) {
-    const sum = customSplits.reduce((s, c) => s + c.shareAmountInr, 0);
-    if (Math.abs(sum - amountInr) > 1) throw ApiError.badRequest('Custom split amounts must add up to the total expense amount');
-    splitsData = customSplits.map((c) => ({ tripMemberId: c.tripMemberId || null, userId: c.userId || null, shareAmountInr: c.shareAmountInr }));
-  } else {
-    // EQUAL split across the given member ids (or all trip members if none specified)
-    const memberIds = splitMemberIds?.length ? splitMemberIds : trip.members.map((m) => m.id);
-    const participantCount = Math.max(memberIds.length, 1);
-    const share = Math.round((amountInr / participantCount) * 100) / 100;
-    splitsData = memberIds.map((id) => ({ tripMemberId: id, shareAmountInr: share }));
-    if (!splitsData.length) {
-      // No trip members recorded yet - split fully to the payer.
-      splitsData = [{ userId, shareAmountInr: amountInr }];
-    }
+const details = {
+  paidByMember: { select: { id: true, name: true } },
+  splits: { include: { tripMember: { select: { id: true, name: true } } } },
+};
+
+async function findTrip(userId, tripId) {
+  const trip = await prisma.trip.findFirst({ where: { id: tripId, userId }, include: { members: { orderBy: { createdAt: 'asc' } } } });
+  if (!trip) throw ApiError.notFound('That trip could not be found.');
+  return trip;
+}
+
+/** Splits whole rupees evenly. The first people pay the odd rupees, so the shares always add up. */
+function equalShares(total, count) {
+  const base = Math.floor(total / count);
+  const extra = total - base * count;
+  return Array.from({ length: count }, (_, i) => base + (i < extra ? 1 : 0));
+}
+
+function resolveShares({ amountInr, splitBetween, customSplits }, people) {
+  if (customSplits) {
+    const total = customSplits.reduce((sum, s) => sum + s.shareAmountInr, 0);
+    if (total !== amountInr) throw ApiError.badRequest(`The shares add up to ₹${total}, not ₹${amountInr}.`);
+    return customSplits;
   }
+  const chosen = splitBetween || people;
+  return equalShares(amountInr, chosen.length).map((shareAmountInr, i) => ({ person: chosen[i], shareAmountInr }));
+}
+
+async function createExpense(userId, { tripId, category, title, amountInr, notes, spentAt, paidBy, splitBetween, customSplits }) {
+  const trip = await findTrip(userId, tripId);
+  const people = [ME, ...trip.members.map((m) => m.id)];
+  const shares = resolveShares({ amountInr, splitBetween, customSplits }, people);
+  const involved = shares.map((s) => s.person);
+  if (new Set(involved).size !== involved.length) throw ApiError.badRequest('Each person can appear only once in a split.');
+  if ([paidBy, ...involved].some((person) => !people.includes(person))) throw ApiError.badRequest('Someone in this split is not on the trip.');
 
   return prisma.expense.create({
     data: {
       tripId,
-      paidByUserId: userId,
       category,
       title,
       amountInr,
       notes: notes || null,
       spentAt: spentAt ? new Date(spentAt) : new Date(),
-      splits: { create: splitsData },
+      paidByUserId: paidBy === ME ? userId : null,
+      paidByMemberId: paidBy === ME ? null : paidBy,
+      splits: {
+        create: shares.map(({ person, shareAmountInr }) => ({
+          shareAmountInr,
+          userId: person === ME ? userId : null,
+          tripMemberId: person === ME ? null : person,
+          // What someone owes themselves is already paid.
+          isSettled: person === paidBy,
+        })),
+      },
     },
-    include: { splits: true, paidBy: { select: { fullName: true } } },
+    include: details,
   });
 }
 
 async function listForTrip(userId, tripId) {
-  const trip = await prisma.trip.findFirst({ where: { id: tripId, userId } });
-  if (!trip) throw ApiError.notFound('Trip not found');
-  return prisma.expense.findMany({
-    where: { tripId },
-    include: { splits: { include: { tripMember: true, user: { select: { fullName: true } } } }, paidBy: { select: { fullName: true } } },
-    orderBy: { spentAt: 'desc' },
-  });
+  await findTrip(userId, tripId);
+  return prisma.expense.findMany({ where: { tripId }, include: details, orderBy: [{ spentAt: 'desc' }, { createdAt: 'desc' }] });
 }
 
-/** Aggregates totals, per-person shares, and remaining budget for a trip. */
+/** Totals for the trip, and how much each person still has to give or get back. */
 async function getSummary(userId, tripId) {
-  const trip = await prisma.trip.findFirst({ where: { id: tripId, userId }, include: { members: true } });
-  if (!trip) throw ApiError.notFound('Trip not found');
-
+  const trip = await findTrip(userId, tripId);
   const expenses = await prisma.expense.findMany({ where: { tripId }, include: { splits: true } });
 
-  const totalSpentInr = expenses.reduce((s, e) => s + e.amountInr, 0);
+  const people = new Map([ME, ...trip.members.map((m) => m.id)].map((id) => [id, { id, paidInr: 0, shareInr: 0, balanceInr: 0 }]));
+  const names = new Map(trip.members.map((m) => [m.id, m.name]));
   const byCategory = {};
-  for (const e of expenses) {
-    byCategory[e.category] = (byCategory[e.category] || 0) + e.amountInr;
-  }
+  let totalSpentInr = 0;
 
-  const perPerson = {};
-  for (const e of expenses) {
-    for (const split of e.splits) {
-      const key = split.tripMemberId || split.userId || 'unassigned';
-      perPerson[key] = (perPerson[key] || 0) + split.shareAmountInr;
+  for (const expense of expenses) {
+    const payer = people.get(expense.paidByMemberId || ME);
+    totalSpentInr += expense.amountInr;
+    byCategory[expense.category] = (byCategory[expense.category] || 0) + expense.amountInr;
+    payer.paidInr += expense.amountInr;
+    for (const split of expense.splits) {
+      const person = people.get(split.tripMemberId || ME);
+      person.shareInr += split.shareAmountInr;
+      if (!split.isSettled) {
+        person.balanceInr -= split.shareAmountInr;
+        payer.balanceInr += split.shareAmountInr;
+      }
     }
   }
 
-  const remainingBudgetInr = trip.budgetInr != null ? trip.budgetInr - totalSpentInr : null;
-
   return {
-    tripId,
     totalSpentInr,
     byCategory,
-    perPerson,
+    people: [...people.values()].map((p) => ({ ...p, name: names.get(p.id) || null })),
     budgetInr: trip.budgetInr,
-    remainingBudgetInr,
-    isOverBudget: remainingBudgetInr != null ? remainingBudgetInr < 0 : false,
-    expenseCount: expenses.length,
+    remainingBudgetInr: trip.budgetInr == null ? null : trip.budgetInr - totalSpentInr,
   };
 }
 
 async function settleSplit(userId, splitId, isSettled) {
-  const split = await prisma.expenseSplit.findUnique({ where: { id: splitId }, include: { expense: true } });
-  if (!split) throw ApiError.notFound('Expense split not found');
-  const trip = await prisma.trip.findFirst({ where: { id: split.expense.tripId, userId } });
-  if (!trip) throw ApiError.forbidden();
+  const split = await prisma.expenseSplit.findFirst({ where: { id: splitId, expense: { trip: { userId } } } });
+  if (!split) throw ApiError.notFound('That share could not be found.');
   return prisma.expenseSplit.update({ where: { id: splitId }, data: { isSettled } });
 }
 
 async function remove(userId, expenseId) {
-  const expense = await prisma.expense.findUnique({ where: { id: expenseId }, include: { trip: true } });
-  if (!expense || expense.trip.userId !== userId) throw ApiError.notFound('Expense not found');
-  await prisma.expense.delete({ where: { id: expenseId } });
+  const { count } = await prisma.expense.deleteMany({ where: { id: expenseId, trip: { userId } } });
+  if (!count) throw ApiError.notFound('That expense could not be found.');
 }
 
 module.exports = { createExpense, listForTrip, getSummary, settleSplit, remove };

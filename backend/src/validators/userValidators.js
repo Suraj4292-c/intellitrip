@@ -1,19 +1,18 @@
 const { z } = require('zod');
+const { mobile } = require('./authValidators');
 
-const updateProfileSchema = z.object({
-  fullName: z.string().min(2).optional(),
-  language: z.enum(['en', 'hi', 'mr']).optional(),
-  profilePhotoUrl: z.string().url().optional(),
-});
+const choices = z.array(z.string().trim().min(1).max(40)).max(20).optional();
 
-const updatePreferencesSchema = z.object({
-  budgetStyle: z.enum(['BUDGET', 'MODERATE', 'LUXURY']).optional(),
-  interests: z.array(z.string()).optional(),
-  foodPreferences: z.array(z.string()).optional(),
-  accommodationPrefs: z.array(z.string()).optional(),
-  activityPrefs: z.array(z.string()).optional(),
-  travelStyle: z.string().optional(),
-  favoriteDestinationIds: z.array(z.string()).optional(),
-});
-
-module.exports = { updateProfileSchema, updatePreferencesSchema };
+module.exports = {
+  updateProfileSchema: z.object({
+    fullName: z.string().trim().min(2, 'Enter your full name').max(80).optional(),
+    mobile: mobile.optional(),
+    language: z.enum(['en', 'hi', 'mr']).optional(),
+  }),
+  updatePreferencesSchema: z.object({
+    budgetStyle: z.enum(['BUDGET', 'MODERATE', 'LUXURY']).optional(),
+    interests: choices,
+    foodPreferences: choices,
+    travelStyle: z.string().trim().max(40).nullable().optional(),
+  }),
+};

@@ -1,29 +1,12 @@
 const rateLimit = require('express-rate-limit');
 const config = require('../config/env');
 
-const apiLimiter = rateLimit({
-  windowMs: config.rateLimit.windowMs,
-  max: config.rateLimit.max,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: 'Too many requests, please try again later.' },
-});
+// The strict limits are off in tests, which sign up many accounts from one address.
+const limiter = (windowMs, max, message) =>
+  rateLimit({ windowMs, max, standardHeaders: true, legacyHeaders: false, skip: () => config.isTest, message: { success: false, message } });
 
-// Stricter limiter for auth/OTP endpoints to slow down brute-force / spam.
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 20,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: 'Too many attempts, please try again later.' },
-});
-
-const aiLimiter = rateLimit({
-  windowMs: 60 * 1000,
-  max: 12,
-  standardHeaders: true,
-  legacyHeaders: false,
-  message: { success: false, message: 'Too many AI requests, please slow down.' },
-});
-
-module.exports = { apiLimiter, authLimiter, aiLimiter };
+module.exports = {
+  apiLimiter: limiter(15 * 60 * 1000, config.rateLimitMax, 'Too many requests. Wait a few minutes, then try again.'),
+  authLimiter: limiter(15 * 60 * 1000, 20, 'Too many attempts. Wait 15 minutes, then try again.'),
+  aiLimiter: limiter(60 * 1000, 8, 'Too many plans at once. Wait a minute, then try again.'),
+};

@@ -2,144 +2,103 @@ const prisma = require('../utils/prisma');
 const ApiError = require('../utils/ApiError');
 const { toSafeUser } = require('../services/authService');
 
+const paging = ({ page, limit }) => ({ take: limit, skip: (page - 1) * limit });
+
 async function listUsers(req, res) {
-  const { page = 1, limit = 20, search } = req.query;
-  const where = search
-    ? { OR: [{ fullName: { contains: search, mode: 'insensitive' } }, { email: { contains: search, mode: 'insensitive' } }] }
-    : {};
-  const take = Math.min(parseInt(limit, 10) || 20, 100);
-  const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
+  const { page, limit, search } = req.query;
+  const contains = { contains: search, mode: 'insensitive' };
+  const where = search ? { OR: [{ fullName: contains }, { email: contains }] } : {};
   const [items, total] = await Promise.all([
-    prisma.user.findMany({ where, take, skip, orderBy: { createdAt: 'desc' } }),
+    prisma.user.findMany({ where, ...paging(req.query), orderBy: { createdAt: 'desc' } }),
     prisma.user.count({ where }),
   ]);
-  res.json({ success: true, data: { items: items.map(toSafeUser), total, page: Number(page), limit: take } });
+  res.json({ success: true, data: { items: items.map(toSafeUser), total, page, limit } });
 }
 
-async function updateUserStatus(req, res) {
+async function updateUser(req, res) {
   const { isActive, role } = req.body;
-  const data = {};
-  if (typeof isActive === 'boolean') data.isActive = isActive;
-  if (role) data.role = role;
-  const user = await prisma.user.update({ where: { id: req.params.id }, data });
+  if (req.params.id === req.user.id && (isActive === false || role === 'TRAVELER')) {
+    throw ApiError.badRequest('You cannot remove your own access.');
+  }
+  const user = await prisma.user.update({ where: { id: req.params.id }, data: req.body });
   res.json({ success: true, data: { user: toSafeUser(user) } });
 }
 
+/** Trip counts and dates only: administrators do not see what is inside someone's trip. */
 async function listTrips(req, res) {
-  const { page = 1, limit = 20, status } = req.query;
-  const where = status ? { status } : {};
-  const take = Math.min(parseInt(limit, 10) || 20, 100);
-  const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
+  const { page, limit } = req.query;
   const [items, total] = await Promise.all([
     prisma.trip.findMany({
-      where,
-      take,
-      skip,
-      include: { user: { select: { fullName: true, email: true } }, destination: { select: { name: true } } },
+      ...paging(req.query),
+      select: {
+        id: true,
+        title: true,
+        startDate: true,
+        endDate: true,
+        travelers: true,
+        isAiGenerated: true,
+        user: { select: { fullName: true } },
+        destination: { select: { name: true } },
+      },
       orderBy: { createdAt: 'desc' },
     }),
-    prisma.trip.count({ where }),
+    prisma.trip.count(),
   ]);
-  res.json({ success: true, data: { items, total, page: Number(page), limit: take } });
+  res.json({ success: true, data: { items, total, page, limit } });
 }
 
-async function listBookings(req, res) {
-  const { page = 1, limit = 20, status, category } = req.query;
-  const where = {};
-  if (status) where.status = status;
-  if (category) where.category = category;
-  const take = Math.min(parseInt(limit, 10) || 20, 100);
-  const skip = (Math.max(parseInt(page, 10) || 1, 1) - 1) * take;
-  const [items, total] = await Promise.all([
-    prisma.booking.findMany({
-      where,
-      take,
-      skip,
-      include: { user: { select: { fullName: true, email: true } }, items: true },
-      orderBy: { createdAt: 'desc' },
-    }),
-    prisma.booking.count({ where }),
-  ]);
-  res.json({ success: true, data: { items, total, page: Number(page), limit: take } });
+async function createDestination(req, res) {
+  res.status(201).json({ success: true, data: { destination: await prisma.destination.create({ data: req.body }) } });
 }
 
-async function updateBookingStatus(req, res) {
-  const { status } = req.body;
-  const booking = await prisma.booking.update({ where: { id: req.params.id }, data: { status } });
-  res.json({ success: true, data: { booking } });
-}
-
-async function upsertDestination(req, res) {
-  const { id, ...data } = req.body;
-  const destination = id
-    ? await prisma.destination.update({ where: { id }, data })
-    : await prisma.destination.create({ data });
-  res.status(id ? 200 : 201).json({ success: true, data: { destination } });
+async function updateDestination(req, res) {
+  const destination = await prisma.destination.update({ where: { id: req.params.id }, data: req.body });
+  res.json({ success: true, data: { destination } });
 }
 
 async function deleteDestination(req, res) {
   await prisma.destination.delete({ where: { id: req.params.id } });
-  res.json({ success: true, message: 'Destination deleted' });
+  res.json({ success: true });
 }
 
-async function upsertPlace(req, res) {
-  const { id, categoryIds, ...data } = req.body;
-  const place = id ? await prisma.place.update({ where: { id }, data }) : await prisma.place.create({ data });
+const placeData = ({ categoryIds, ...data }) => ({ ...data, categories: { create: categoryIds.map((categoryId) => ({ categoryId })) } });
 
-  if (categoryIds) {
-    await prisma.placeCategoryOnPlace.deleteMany({ where: { placeId: place.id } });
-    await prisma.placeCategoryOnPlace.createMany({
-      data: categoryIds.map((categoryId) => ({ placeId: place.id, categoryId })),
-      skipDuplicates: true,
-    });
-  }
-  res.status(id ? 200 : 201).json({ success: true, data: { place } });
+async function createPlace(req, res) {
+  res.status(201).json({ success: true, data: { place: await prisma.place.create({ data: placeData(req.body) }) } });
+}
+
+async function updatePlace(req, res) {
+  const { categories, ...data } = placeData(req.body);
+  const place = await prisma.place.update({ where: { id: req.params.id }, data: { ...data, categories: { deleteMany: {}, ...categories } } });
+  res.json({ success: true, data: { place } });
 }
 
 async function deletePlace(req, res) {
   await prisma.place.delete({ where: { id: req.params.id } });
-  res.json({ success: true, message: 'Place deleted' });
+  res.json({ success: true });
 }
 
 async function analytics(req, res) {
-  const [userCount, tripCount, bookingCount, confirmedBookingRevenue, aiTripCount, destinationCount, paymentSuccessCount] = await Promise.all([
+  const [users, trips, aiTrips, bookings, destinations, places] = await Promise.all([
     prisma.user.count(),
     prisma.trip.count(),
-    prisma.booking.count(),
-    prisma.booking.aggregate({ where: { status: 'CONFIRMED' }, _sum: { totalAmountInr: true } }),
     prisma.trip.count({ where: { isAiGenerated: true } }),
+    prisma.booking.count(),
     prisma.destination.count(),
-    prisma.payment.count({ where: { status: 'SUCCESS' } }),
+    prisma.place.count(),
   ]);
-
-  const bookingsByCategory = await prisma.booking.groupBy({ by: ['category'], _count: { category: true } });
-  const bookingsByStatus = await prisma.booking.groupBy({ by: ['status'], _count: { status: true } });
-
-  res.json({
-    success: true,
-    data: {
-      userCount,
-      tripCount,
-      aiTripCount,
-      bookingCount,
-      destinationCount,
-      paymentSuccessCount,
-      confirmedBookingRevenueInr: confirmedBookingRevenue._sum.totalAmountInr || 0,
-      bookingsByCategory: bookingsByCategory.map((b) => ({ category: b.category, count: b._count.category })),
-      bookingsByStatus: bookingsByStatus.map((b) => ({ status: b.status, count: b._count.status })),
-    },
-  });
+  res.json({ success: true, data: { users, trips, aiTrips, bookings, destinations, places } });
 }
 
 module.exports = {
   listUsers,
-  updateUserStatus,
+  updateUser,
   listTrips,
-  listBookings,
-  updateBookingStatus,
-  upsertDestination,
+  createDestination,
+  updateDestination,
   deleteDestination,
-  upsertPlace,
+  createPlace,
+  updatePlace,
   deletePlace,
   analytics,
 };

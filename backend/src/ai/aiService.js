@@ -1,179 +1,165 @@
-/**
- * aiService - the top-level "AI understands user -> RAG retrieves context ->
- * Gemini generates -> Zod validates -> structured itinerary" pipeline
- * described in the project spec. Also handles persisting the result into
- * Trip/TripDay/ItineraryItem and the natural-language re-planning flow.
- */
-const gemini = require('../integrations/geminiProvider');
-const ragService = require('../rag/ragService');
-const { ItinerarySchema } = require('./schemas');
+const gemini = require('../integrations/gemini');
+const config = require('../config/env');
 const prisma = require('../utils/prisma');
 const logger = require('../utils/logger');
+const ApiError = require('../utils/ApiError');
+const plans = require('../services/plans');
+const { addDays, toDateString, daysBetween } = require('../utils/dates');
+const { serializeTrip, tripInclude } = require('../utils/tripSerializer');
+const { ItinerarySchema } = require('./schemas');
+const { buildContext, forPrompt } = require('./context');
+const { buildGuidePlan } = require('./guidePlanner');
+const prompts = require('./prompts');
 
-/** Parses a loose natural-language request into structured fields where possible.
- * This is intentionally lightweight (regex/heuristics) - Gemini itself does the
- * heavy lifting of "understanding" the request once we hand it the raw text
- * alongside the structured fields; this just helps pre-fill obvious gaps
- * (e.g. budget-per-person, traveler count) for the retrieval step. */
-function extractHintsFromText(text = '') {
-  const hints = {};
-  const budgetMatch = text.match(/(?:under|below|around)?\s*₹?\s*([\d,]{3,})\s*(?:per person|pp)?/i);
-  if (budgetMatch) hints.budgetInr = parseInt(budgetMatch[1].replace(/,/g, ''), 10);
-  const travelersMatch = text.match(/(\d+)\s*(friends|people|travelers|travellers|persons|pax)/i);
-  if (travelersMatch) hints.travelers = parseInt(travelersMatch[1], 10) + (/friends/i.test(travelersMatch[2]) ? 1 : 0);
-  const daysMatch = text.match(/(\d+)\s*-?\s*day/i);
-  if (daysMatch) hints.days = parseInt(daysMatch[1], 10);
-  return hints;
-}
+const ITEM_TYPES = { popular: 'POPULAR', hidden_gem: 'HIDDEN_GEM', custom: 'CUSTOM' };
 
-async function generateItinerary(userRequest) {
-  if (userRequest.naturalLanguageRequest) {
-    const hints = extractHintsFromText(userRequest.naturalLanguageRequest);
-    if (hints.budgetInr && !userRequest.budgetInr) userRequest.budgetInr = hints.budgetInr;
-    if (hints.travelers && userRequest.travelers === 1) userRequest.travelers = hints.travelers;
-  }
+const dateRange = (start, count) => Array.from({ length: count }, (_, i) => toDateString(addDays(start, i)));
 
-  const { context, systemPrompt, userPrompt } = await ragService.prepareForPlanning(userRequest);
-
-  let raw;
-  let usedFallback = false;
+/** Asks Gemini for a plan. Returns null when it fails, so the caller can decide what to do instead. */
+async function askGemini(userPrompt, language) {
   try {
-    raw = await gemini.generateJson({ systemPrompt, userPrompt });
+    const { json, model } = await gemini.generateJson({ systemPrompt: prompts.systemPrompt(language), userPrompt });
+    return { itinerary: ItinerarySchema.parse(json), model };
   } catch (err) {
-    logger.warn(`Gemini itinerary generation unavailable (${err.message}) — using development-mode fallback.`);
-    raw = gemini.buildDevItinerary({ userRequest, context });
-    usedFallback = true;
+    logger.warn(`AI plan failed: ${err.message}`);
+    return null;
   }
-
-  if (!usedFallback) raw.aiProvider = raw.aiProvider || 'gemini';
-
-  const parsed = ItinerarySchema.safeParse(raw);
-  if (!parsed.success) {
-    logger.warn('AI output failed schema validation, falling back to development-mode generator.', parsed.error.message);
-    const fallback = gemini.buildDevItinerary({ userRequest, context });
-    const fallbackParsed = ItinerarySchema.parse(fallback); // must always be valid
-    return { itinerary: fallbackParsed, context, usedFallback: true };
-  }
-
-  return { itinerary: parsed.data, context, usedFallback };
 }
 
-async function replanItinerary({ currentItinerary, instruction, language, destinationQuery }) {
-  const { context, systemPrompt, userPrompt } = await ragService.prepareForReplan({
-    instruction,
-    currentItinerary,
-    destinationQuery,
-    language,
+/** Day rows for the database. Known places take their facts from our guide, not from the model. */
+function toDayRows(itinerary, { startDate, places, forecast }) {
+  const known = new Map(places.map((p) => [p.id, p]));
+  return itinerary.days.map((day, i) => {
+    const date = addDays(startDate, i);
+    const weather = forecast.find((f) => f.date === toDateString(date));
+    return {
+      dayNumber: i + 1,
+      date,
+      title: day.title,
+      notes: weather ? `${weather.condition}, ${weather.minC} to ${weather.maxC}°C` : null,
+      items: {
+        create: day.activities.map((a, orderIndex) => {
+          const place = known.get(a.placeId);
+          return {
+            orderIndex,
+            name: a.name,
+            description: a.description,
+            location: a.location,
+            latitude: place?.latitude ?? a.latitude,
+            longitude: place?.longitude ?? a.longitude,
+            startTime: a.startTime,
+            duration: a.duration,
+            estimatedCostInr: Math.round(a.estimatedCost),
+            category: a.category,
+            type: ITEM_TYPES[place?.type || (a.type === 'hidden_gem' ? 'custom' : a.type)],
+            weatherNote: weather ? a.weatherNote : null,
+            placeId: place?.id || null,
+          };
+        }),
+      },
+    };
   });
-
-  let raw;
-  let usedFallback = false;
-  try {
-    raw = await gemini.generateJson({ systemPrompt, userPrompt });
-  } catch (err) {
-    logger.warn(`Gemini re-planning unavailable (${err.message}) — using development-mode rule-based fallback.`);
-    raw = gemini.buildDevReplan({ instruction, currentItinerary, context });
-    usedFallback = true;
-  }
-
-  const parsed = ItinerarySchema.safeParse(raw);
-  if (!parsed.success) {
-    const fallback = gemini.buildDevReplan({ instruction, currentItinerary, context });
-    return { itinerary: ItinerarySchema.parse(fallback), usedFallback: true };
-  }
-  return { itinerary: parsed.data, usedFallback };
 }
 
-/** Persists a validated itinerary into Trip / TripDay / ItineraryItem. */
-async function persistItinerary({ userId, itinerary, userRequest, destinationId }) {
+async function planTrip(user, request) {
+  const startDate = new Date(request.startDate);
+  const dayCount = daysBetween(request.startDate, request.endDate);
+  const { maxTripDays, tier } = plans.planFor(user);
+  if (dayCount > maxTripDays) {
+    throw ApiError.badRequest(
+      tier === 'FREE' ? `The Free plan covers trips of up to ${maxTripDays} days.` : `Trips can be up to ${maxTripDays} days long.`
+    );
+  }
+
+  await plans.assertCanUseAi(user);
+  const dates = dateRange(startDate, dayCount);
+  const context = await buildContext({ destinationQuery: request.destination, startLocation: request.startLocation, dates });
+  const { interests, foodPreferences, budgetStyle, travelStyle } = user.preferences || {};
+
+  let result = null;
+  if (config.ai.isConfigured) {
+    result = await askGemini(
+      prompts.planPrompt({
+        request,
+        preferences: { interests, foodPreferences, budgetStyle, travelStyle },
+        context: forPrompt(context),
+        dates,
+      }),
+      request.language
+    );
+    if (result && result.itinerary.days.length !== dayCount) result = null;
+    if (result) await plans.recordAiUse(user.id);
+  }
+  if (!result) {
+    if (!context.places.length) {
+      throw ApiError.serviceUnavailable(
+        `The AI planner is not available right now, and we have no guide for ${request.destination} yet. Pick a destination from Explore, or try again later.`
+      );
+    }
+    result = { itinerary: buildGuidePlan({ request, context, dates }), model: null };
+  }
+
   const trip = await prisma.trip.create({
     data: {
-      userId,
-      destinationId: destinationId || null,
-      title: itinerary.tripTitle,
-      summary: itinerary.summary,
-      startLocation: itinerary.startLocation || userRequest.startLocation || null,
-      startDate: new Date(userRequest.startDate),
-      endDate: new Date(userRequest.endDate),
-      travelers: itinerary.travelers,
-      budgetInr: userRequest.budgetInr || null,
-      estimatedBudgetInr: itinerary.estimatedBudget,
-      tripType: userRequest.tripType || null,
-      interests: userRequest.interests || [],
+      userId: user.id,
+      destinationId: context.destination?.id || null,
+      title: result.itinerary.tripTitle,
+      summary: result.itinerary.summary,
+      startLocation: request.startLocation || null,
+      startDate,
+      endDate: new Date(request.endDate),
+      travelers: request.travelers,
+      budgetInr: request.budgetInr ?? null,
+      estimatedBudgetInr: Math.round(result.itinerary.estimatedBudget),
+      tripType: request.tripType || null,
+      interests: request.interests,
       status: 'PLANNED',
-      aiRawRequest: userRequest.naturalLanguageRequest || null,
-      aiModelUsed: itinerary.aiProvider || 'gemini',
+      aiRawRequest: request.notes || null,
+      aiModelUsed: result.model,
+      isAiGenerated: Boolean(result.model),
+      days: { create: toDayRows(result.itinerary, { startDate, places: context.places, forecast: context.forecast }) },
+    },
+    include: tripInclude,
+  });
+  return { itinerary: serializeTrip(trip), drive: context.drive };
+}
+
+async function refineTrip(user, { tripId, instruction, language }) {
+  if (!config.ai.isConfigured) throw ApiError.serviceUnavailable('Changing a plan with AI is not available yet.');
+  const trip = await prisma.trip.findFirst({ where: { id: tripId, userId: user.id }, include: tripInclude });
+  if (!trip) throw ApiError.notFound('That trip could not be found.');
+  await plans.assertCanUseAi(user);
+
+  const { maxTripDays } = plans.planFor(user);
+  const dates = dateRange(trip.startDate, maxTripDays);
+  const context = await buildContext({ destinationQuery: trip.destination?.name || trip.title, dates });
+  const { tripTitle, summary, estimatedBudget, days } = serializeTrip(trip);
+  const result = await askGemini(
+    prompts.replanPrompt({ instruction, itinerary: { tripTitle, summary, estimatedBudget, days }, context: forPrompt(context) }),
+    language
+  );
+  if (!result) throw ApiError.serviceUnavailable('The AI planner did not answer. Your trip is unchanged. Try again in a minute.');
+  if (result.itinerary.days.length > maxTripDays) throw ApiError.badRequest(`Your plan covers trips of up to ${maxTripDays} days.`);
+  await plans.recordAiUse(user.id);
+
+  // One nested write, so a failure leaves the old plan in place.
+  const updated = await prisma.trip.update({
+    where: { id: trip.id },
+    data: {
+      title: result.itinerary.tripTitle,
+      summary: result.itinerary.summary,
+      estimatedBudgetInr: Math.round(result.itinerary.estimatedBudget),
+      endDate: addDays(trip.startDate, result.itinerary.days.length - 1),
+      aiModelUsed: result.model,
       isAiGenerated: true,
       days: {
-        create: itinerary.days.map((day) => ({
-          dayNumber: day.day,
-          date: new Date(day.date || userRequest.startDate),
-          title: day.title,
-          notes: day.weatherSummary || null,
-          items: {
-            create: day.activities.map((a, idx) => ({
-              orderIndex: idx,
-              name: a.name,
-              description: a.description,
-              location: a.location,
-              latitude: a.latitude,
-              longitude: a.longitude,
-              startTime: a.startTime,
-              duration: a.duration,
-              estimatedCostInr: Math.round(a.estimatedCost || 0),
-              category: a.category,
-              type: a.type === 'hidden_gem' ? 'HIDDEN_GEM' : a.type === 'custom' ? 'CUSTOM' : 'POPULAR',
-              weatherNote: a.weatherNote || null,
-              placeId: a.placeId || null,
-            })),
-          },
-        })),
+        deleteMany: {},
+        create: toDayRows(result.itinerary, { startDate: trip.startDate, places: context.places, forecast: context.forecast }),
       },
     },
-    include: { days: { include: { items: true } } },
+    include: tripInclude,
   });
-  return trip;
+  return { itinerary: serializeTrip(updated) };
 }
 
-/** Overwrites an existing trip's days/items with a re-planned itinerary. */
-async function persistReplan({ tripId, itinerary }) {
-  await prisma.tripDay.deleteMany({ where: { tripId } }); // cascades to items
-
-  await prisma.trip.update({
-    where: { id: tripId },
-    data: {
-      title: itinerary.tripTitle,
-      summary: itinerary.summary,
-      estimatedBudgetInr: itinerary.estimatedBudget,
-      days: {
-        create: itinerary.days.map((day) => ({
-          dayNumber: day.day,
-          date: new Date(day.date || Date.now()),
-          title: day.title,
-          notes: day.weatherSummary || null,
-          items: {
-            create: day.activities.map((a, idx) => ({
-              orderIndex: idx,
-              name: a.name,
-              description: a.description,
-              location: a.location,
-              latitude: a.latitude,
-              longitude: a.longitude,
-              startTime: a.startTime,
-              duration: a.duration,
-              estimatedCostInr: Math.round(a.estimatedCost || 0),
-              category: a.category,
-              type: a.type === 'hidden_gem' ? 'HIDDEN_GEM' : a.type === 'custom' ? 'CUSTOM' : 'POPULAR',
-              weatherNote: a.weatherNote || null,
-              placeId: a.placeId || null,
-            })),
-          },
-        })),
-      },
-    },
-  });
-
-  return prisma.trip.findUnique({ where: { id: tripId }, include: { days: { include: { items: true } } } });
-}
-
-module.exports = { generateItinerary, replanItinerary, persistItinerary, persistReplan };
+module.exports = { planTrip, refineTrip };

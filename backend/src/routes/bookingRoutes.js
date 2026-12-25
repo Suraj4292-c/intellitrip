@@ -2,13 +2,12 @@ const router = require('express').Router();
 const controller = require('../controllers/bookingController');
 const validate = require('../middleware/validate');
 const { requireAuth } = require('../middleware/auth');
-const { searchSchema, createBookingSchema } = require('../validators/bookingValidators');
+const v = require('../validators/bookingValidators');
 
 router.use(requireAuth);
-router.post('/search', validate(searchSchema), controller.search);
-router.post('/', validate(createBookingSchema), controller.create);
+router.post('/', validate(v.createBookingSchema), controller.create);
 router.get('/', controller.list);
-router.get('/:id', controller.getById);
-router.post('/:id/cancel', controller.cancel);
+router.patch('/:id', validate(v.updateBookingSchema), controller.update);
+router.delete('/:id', controller.remove);
 
 module.exports = router;

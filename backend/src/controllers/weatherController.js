@@ -1,29 +1,17 @@
-const weatherProvider = require('../integrations/weatherProvider');
+const weather = require('../integrations/weather');
 const prisma = require('../utils/prisma');
+const logger = require('../utils/logger');
 const ApiError = require('../utils/ApiError');
-
-async function currentByCoords(req, res) {
-  const { lat, lng } = req.query;
-  if (!lat || !lng) throw ApiError.badRequest('lat and lng query params are required');
-  const weather = await weatherProvider.getCurrentWeather({ latitude: parseFloat(lat), longitude: parseFloat(lng) });
-  res.json({ success: true, data: { weather } });
-}
-
-async function forecastByCoords(req, res) {
-  const { lat, lng, days } = req.query;
-  if (!lat || !lng) throw ApiError.badRequest('lat and lng query params are required');
-  const forecast = await weatherProvider.getForecast({ latitude: parseFloat(lat), longitude: parseFloat(lng) }, days ? parseInt(days, 10) : 5);
-  res.json({ success: true, data: { forecast } });
-}
 
 async function forecastByDestination(req, res) {
   const destination = await prisma.destination.findUnique({ where: { slug: req.params.slug } });
-  if (!destination) throw ApiError.notFound('Destination not found');
-  const [current, forecast] = await Promise.all([
-    weatherProvider.getCurrentWeather({ latitude: destination.latitude, longitude: destination.longitude }),
-    weatherProvider.getForecast({ latitude: destination.latitude, longitude: destination.longitude }, 5),
-  ]);
-  res.json({ success: true, data: { current, forecast } });
+  if (!destination) throw ApiError.notFound('We have no guide for that destination.');
+  try {
+    res.json({ success: true, data: { forecast: await weather.getForecast(destination) } });
+  } catch (err) {
+    logger.warn(`Forecast failed: ${err.message}`);
+    throw ApiError.serviceUnavailable('The forecast is not available right now.');
+  }
 }
 
-module.exports = { currentByCoords, forecastByCoords, forecastByDestination };
+module.exports = { forecastByDestination };

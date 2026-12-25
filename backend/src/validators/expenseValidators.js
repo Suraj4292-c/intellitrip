@@ -1,21 +1,21 @@
 const { z } = require('zod');
+const { date, rupees } = require('./common');
 
-const createExpenseSchema = z.object({
-  tripId: z.string().uuid(),
-  category: z.enum(['HOTEL', 'FOOD', 'TRANSPORT', 'ACTIVITIES', 'SHOPPING', 'OTHER']).default('OTHER'),
-  title: z.string().min(1),
-  amountInr: z.number().positive(),
-  notes: z.string().optional(),
-  spentAt: z.string().optional(),
-  splitType: z.enum(['EQUAL', 'CUSTOM']).default('EQUAL'),
-  // For EQUAL: array of tripMemberIds (or 'SELF' for the payer as a user) to split between.
-  splitMemberIds: z.array(z.string()).optional(),
-  // For CUSTOM: [{ tripMemberId?, userId?, shareAmountInr }]
-  customSplits: z
-    .array(z.object({ tripMemberId: z.string().optional(), userId: z.string().optional(), shareAmountInr: z.number().min(0) }))
-    .optional(),
-});
+const person = z.union([z.literal('me'), z.string().uuid()]);
 
-const settleSplitSchema = z.object({ isSettled: z.boolean() });
-
-module.exports = { createExpenseSchema, settleSplitSchema };
+module.exports = {
+  createExpenseSchema: z.object({
+    tripId: z.string().uuid(),
+    category: z.enum(['HOTEL', 'FOOD', 'TRANSPORT', 'ACTIVITIES', 'SHOPPING', 'OTHER']).default('OTHER'),
+    title: z.string().trim().min(1, 'Say what this was for').max(120),
+    amountInr: rupees.min(1, 'Enter an amount'),
+    notes: z.string().trim().max(500).optional(),
+    spentAt: date.optional(),
+    paidBy: person.default('me'),
+    // Equal shares between these people; everyone on the trip when left out.
+    splitBetween: z.array(person).min(1, 'Pick at least one person').optional(),
+    // Exact shares instead of an equal split.
+    customSplits: z.array(z.object({ person, shareAmountInr: rupees })).min(1).optional(),
+  }),
+  settleSplitSchema: z.object({ isSettled: z.boolean() }),
+};

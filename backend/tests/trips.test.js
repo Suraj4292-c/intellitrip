@@ -1,58 +1,58 @@
-const request = require('supertest');
-const app = require('../src/app');
 const prisma = require('../src/utils/prisma');
-const { createAuthedUser } = require('./helpers/testUser');
+const { createClient, cleanUp } = require('./helpers/testUser');
 
-let authedUser;
+let destination;
+const dates = { startDate: '2027-01-05', endDate: '2027-01-07' };
 
 beforeAll(async () => {
-  authedUser = await createAuthedUser();
+  await prisma.destination.deleteMany({ where: { slug: 'placepur' } });
+  destination = await prisma.destination.create({
+    data: {
+      name: 'Placepur', slug: 'placepur', description: 'Test', latitude: 20, longitude: 75,
+      places: { create: [{ name: 'किला (Fort)', description: 'पुराना किला', latitude: 20, longitude: 75, avgCostInr: 50 }] },
+    },
+    include: { places: true },
+  });
 });
-
 afterAll(async () => {
-  await prisma.trip.deleteMany({ where: { userId: authedUser.user.id } });
-  await prisma.user.delete({ where: { id: authedUser.user.id } });
-  await prisma.$disconnect();
+  await prisma.destination.delete({ where: { id: destination.id } });
+  await cleanUp();
 });
 
-describe('Trips CRUD', () => {
-  let tripId;
+test('a trip can be made by hand, filled with places and exported', async () => {
+  const client = await createClient();
+  const { id } = (await client.post('/trips', { title: 'यात्रा', ...dates })).body.data.trip;
+  const placeId = destination.places[0].id;
 
-  test('POST /api/trips creates a trip', async () => {
-    const res = await request(app)
-      .post('/api/trips')
-      .set('Authorization', `Bearer ${authedUser.token}`)
-      .send({ title: 'Manual Manali Trip', startDate: '2026-11-01', endDate: '2026-11-05', travelers: 3 });
-    expect(res.status).toBe(201);
-    expect(res.body.data.trip.status).toBe('DRAFT');
-    tripId = res.body.data.trip.id;
-  });
+  expect((await client.post(`/trips/${id}/places`, { placeId, dayNumber: 2 })).status).toBe(201);
+  expect((await client.post(`/trips/${id}/places`, { placeId, dayNumber: 2 })).status).toBe(201);
+  expect((await client.post(`/trips/${id}/places`, { placeId, dayNumber: 4 })).status).toBe(400);
 
-  test('GET /api/trips lists only the caller\'s trips', async () => {
-    const res = await request(app).get('/api/trips').set('Authorization', `Bearer ${authedUser.token}`);
-    expect(res.status).toBe(200);
-    expect(res.body.data.items.some((t) => t.id === tripId)).toBe(true);
-  });
+  const { itinerary } = (await client.get(`/trips/${id}`)).body.data;
+  expect(itinerary.days).toMatchObject([{ day: 2, date: '2027-01-06' }]);
+  const [first] = itinerary.days[0].activities;
+  await client.delete(`/trips/${id}/items/${first.id}`);
+  expect((await client.get(`/trips/${id}`)).body.data.itinerary.days[0].activities).toHaveLength(1);
 
-  test('PUT /api/trips/:id updates a trip', async () => {
-    const res = await request(app)
-      .put(`/api/trips/${tripId}`)
-      .set('Authorization', `Bearer ${authedUser.token}`)
-      .send({ status: 'PLANNED', travelers: 4 });
-    expect(res.status).toBe(200);
-    expect(res.body.data.trip.status).toBe('PLANNED');
-    expect(res.body.data.trip.travelers).toBe(4);
-  });
+  const pdf = await client.get(`/trips/${id}/export/pdf`);
+  expect(pdf.status).toBe(200);
+  expect(pdf.body.subarray(0, 5).toString()).toBe('%PDF-');
+});
 
-  test('GET /api/trips/:id 404s for a trip the user does not own', async () => {
-    const res = await request(app).get('/api/trips/00000000-0000-0000-0000-000000000000').set('Authorization', `Bearer ${authedUser.token}`);
-    expect(res.status).toBe(404);
-  });
+test('members can be added without an email, and dates must make sense', async () => {
+  const client = await createClient();
+  const { id } = (await client.post('/trips', { title: 'T', ...dates })).body.data.trip;
+  expect((await client.post(`/trips/${id}/members`, { name: 'Ravi', email: '' })).status).toBe(201);
+  expect((await client.post(`/trips/${id}/members`, { name: 'Meena', email: '' })).status).toBe(201);
+  expect((await client.post('/trips', { title: 'T', startDate: dates.endDate, endDate: dates.startDate })).status).toBe(400);
+});
 
-  test('DELETE /api/trips/:id removes the trip', async () => {
-    const res = await request(app).delete(`/api/trips/${tripId}`).set('Authorization', `Bearer ${authedUser.token}`);
-    expect(res.status).toBe(200);
-    const check = await prisma.trip.findUnique({ where: { id: tripId } });
-    expect(check).toBeNull();
-  });
+test('nobody can see or change someone else\'s trip', async () => {
+  const [owner, stranger] = [await createClient(), await createClient()];
+  const { id } = (await owner.post('/trips', { title: 'Private', ...dates })).body.data.trip;
+  expect((await stranger.get(`/trips/${id}`)).status).toBe(404);
+  expect((await stranger.get(`/trips/${id}/export/pdf`)).status).toBe(404);
+  expect((await stranger.put(`/trips/${id}`, { title: 'x' })).status).toBe(404);
+  expect((await stranger.delete(`/trips/${id}`)).status).toBe(404);
+  expect((await stranger.post(`/trips/${id}/members`, { name: 'x' })).status).toBe(404);
 });

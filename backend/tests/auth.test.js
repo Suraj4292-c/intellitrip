@@ -1,89 +1,108 @@
+jest.mock('../src/integrations/email', () => ({ sendEmail: jest.fn() }));
+
+const crypto = require('crypto');
 const request = require('supertest');
-require('./helpers/otpCapture');
-const { getLastEmailOtp, getLastSmsOtp } = require('./helpers/otpCapture');
 const app = require('../src/app');
 const prisma = require('../src/utils/prisma');
+const { sendEmail } = require('../src/integrations/email');
 
-const unique = Date.now();
-const testUser = {
-  fullName: 'Test Traveler',
-  email: `test.user.${unique}@intellitrip.dev`,
-  mobile: `+9199999${String(unique).slice(-5)}`,
-  password: 'Passw0rd1',
-  confirmPassword: 'Passw0rd1',
+const post = (path, body, token) => {
+  const req = request(app).post(`/api/auth${path}`);
+  return (token ? req.set('Authorization', `Bearer ${token}`) : req).send(body);
 };
+const lastCode = () => sendEmail.mock.calls.at(-1)[0].text.match(/\d{6}/)[0];
+const wrongCode = () => (lastCode() === '000000' ? '111111' : '000000');
+const newEmail = () => `${crypto.randomUUID()}@example.com`;
+const register = (email, extra) => post('/register', { fullName: 'Asha Rao', email, password: 'Passw0rd1', ...extra });
 
-afterAll(async () => {
-  await prisma.user.deleteMany({ where: { email: testUser.email } });
-  await prisma.$disconnect();
+beforeEach(async () => {
+  sendEmail.mockReset();
+  await prisma.user.deleteMany();
+  await prisma.otpVerification.deleteMany();
+});
+afterAll(() => prisma.$disconnect());
+
+test('signing up logs in, sends a code and never returns the password hash', async () => {
+  const res = await register(newEmail());
+  expect(res.status).toBe(201);
+  expect(res.body.data.codeSent).toBe(true);
+  expect(res.body.data.user).toMatchObject({ isEmailVerified: false, plan: { tier: 'FREE' } });
+  expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|tokenVersion/);
 });
 
-describe('Auth flow', () => {
-  test('POST /api/auth/register creates a user and sends OTPs', async () => {
-    const res = await request(app).post('/api/auth/register').send(testUser);
-    expect(res.status).toBe(201);
-    expect(res.body.success).toBe(true);
-    expect(res.body.data.user.email).toBe(testUser.email);
-    expect(res.body.data.user.passwordHash).toBeUndefined();
-  });
+test('sign-up still works when the email cannot be sent', async () => {
+  sendEmail.mockRejectedValue(new Error('smtp down'));
+  const res = await register(newEmail());
+  expect(res.status).toBe(201);
+  expect(res.body.data.codeSent).toBe(false);
+});
 
-  test('rejects mismatched passwords', async () => {
-    const res = await request(app)
-      .post('/api/auth/register')
-      .send({ ...testUser, email: `other.${unique}@intellitrip.dev`, confirmPassword: 'Different1' });
-    expect(res.status).toBe(400);
-  });
+test('two accounts without a mobile number can exist', async () => {
+  expect((await register(newEmail(), { mobile: '' })).status).toBe(201);
+  expect((await register(newEmail(), { mobile: '' })).status).toBe(201);
+});
 
-  test('POST /api/auth/verify-otp verifies email with the captured dev-mode OTP', async () => {
-    const code = getLastEmailOtp();
-    expect(code).toBeDefined();
-    const res = await request(app)
-      .post('/api/auth/verify-otp')
-      .send({ destination: testUser.email, channel: 'EMAIL', code });
-    expect(res.status).toBe(200);
-    expect(res.body.data.user.isEmailVerified).toBe(true);
-  });
+test('a listed address gets Premium only after it is verified', async () => {
+  const { body } = await register('VIP@example.com');
+  const token = body.data.accessToken;
+  expect(body.data.user.plan.tier).toBe('FREE');
 
-  test('rejects an incorrect OTP', async () => {
-    const res = await request(app)
-      .post('/api/auth/verify-otp')
-      .send({ destination: testUser.mobile, channel: 'MOBILE', code: '000000' });
-    expect(res.status).toBe(400);
-  });
+  expect((await post('/verify-code', { channel: 'EMAIL', code: wrongCode() }, token)).status).toBe(400);
+  const verified = await post('/verify-code', { channel: 'EMAIL', code: lastCode() }, token);
+  expect(verified.body.data.user.plan).toMatchObject({ tier: 'PREMIUM', aiPerDay: null });
 
-  test('verifies mobile with the captured dev-mode OTP', async () => {
-    const code = getLastSmsOtp();
-    const res = await request(app)
-      .post('/api/auth/verify-otp')
-      .send({ destination: testUser.mobile, channel: 'MOBILE', code });
-    expect(res.status).toBe(200);
-    expect(res.body.data.user.isMobileVerified).toBe(true);
-  });
+  const login = await post('/login', { identifier: 'vip@example.com', password: 'Passw0rd1' });
+  expect(login.body.data.user.plan.tier).toBe('PREMIUM');
+});
 
-  test('POST /api/auth/login succeeds with correct credentials', async () => {
-    const res = await request(app)
-      .post('/api/auth/login')
-      .send({ identifier: testUser.email, password: testUser.password });
-    expect(res.status).toBe(200);
-    expect(res.body.data.accessToken).toBeDefined();
-  });
+test('verifying any other address does not give Premium', async () => {
+  const { body } = await register(newEmail());
+  const verified = await post('/verify-code', { channel: 'EMAIL', code: lastCode() }, body.data.accessToken);
+  expect(verified.body.data.user).toMatchObject({ isEmailVerified: true, plan: { tier: 'FREE' } });
+});
 
-  test('POST /api/auth/login rejects wrong password', async () => {
-    const res = await request(app)
-      .post('/api/auth/login')
-      .send({ identifier: testUser.email, password: 'WrongPass1' });
-    expect(res.status).toBe(401);
-  });
+test('nobody can grant themselves Premium or the admin role', async () => {
+  const { body } = await register(newEmail(), { isPremium: true, role: 'ADMIN', isEmailVerified: true });
+  expect(body.data.user).toMatchObject({ role: 'TRAVELER', isEmailVerified: false, plan: { tier: 'FREE' } });
+  const profile = await request(app)
+    .put('/api/users/profile')
+    .set('Authorization', `Bearer ${body.data.accessToken}`)
+    .send({ fullName: 'Asha R', isPremium: true, role: 'ADMIN', email: 'vip@example.com', isEmailVerified: true });
+  expect(profile.body.data.user).toMatchObject({ fullName: 'Asha R', role: 'TRAVELER', isEmailVerified: false, plan: { tier: 'FREE' } });
+  expect(profile.body.data.user.email).toBe(body.data.user.email);
+});
 
-  test('GET /api/auth/me requires a valid JWT', async () => {
-    const login = await request(app).post('/api/auth/login').send({ identifier: testUser.email, password: testUser.password });
-    const token = login.body.data.accessToken;
+test('a code stops working after five wrong attempts', async () => {
+  const { body } = await register(newEmail());
+  const token = body.data.accessToken;
+  for (let i = 0; i < 5; i += 1) await post('/verify-code', { channel: 'EMAIL', code: wrongCode() }, token);
+  expect((await post('/verify-code', { channel: 'EMAIL', code: lastCode() }, token)).status).toBe(400);
+});
 
-    const unauthorized = await request(app).get('/api/auth/me');
-    expect(unauthorized.status).toBe(401);
+test('resetting a password signs out old sessions', async () => {
+  const email = newEmail();
+  const oldToken = (await register(email)).body.data.accessToken;
+  await post('/forgot-password', { email });
+  const reset = await post('/reset-password', { email, code: lastCode(), password: 'NewPassw0rd' });
+  expect(reset.status).toBe(200);
 
-    const res = await request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
-    expect(res.status).toBe(200);
-    expect(res.body.data.user.email).toBe(testUser.email);
-  });
+  const me = (token) => request(app).get('/api/auth/me').set('Authorization', `Bearer ${token}`);
+  expect((await me(oldToken)).status).toBe(401);
+  expect((await me(reset.body.data.accessToken)).status).toBe(200);
+  expect((await post('/login', { identifier: email, password: 'Passw0rd1' })).status).toBe(401);
+  expect((await post('/login', { identifier: email, password: 'NewPassw0rd' })).status).toBe(200);
+});
+
+test('a sign-up code cannot be used to reset a password', async () => {
+  const email = newEmail();
+  await register(email);
+  expect((await post('/reset-password', { email, code: lastCode(), password: 'NewPassw0rd' })).status).toBe(400);
+});
+
+test('asking for a reset does not reveal whether an account exists', async () => {
+  const email = newEmail();
+  await register(email);
+  const known = await post('/forgot-password', { email });
+  const unknown = await post('/forgot-password', { email: newEmail() });
+  expect(known.body).toEqual(unknown.body);
 });

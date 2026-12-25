@@ -1,27 +1,32 @@
+const crypto = require('crypto');
 const request = require('supertest');
-const bcrypt = require('bcryptjs');
+const app = require('../../src/app');
 const prisma = require('../../src/utils/prisma');
 const { signAccessToken } = require('../../src/middleware/auth');
 
-/** Creates a fully-verified user directly via Prisma (bypassing OTP) and
- * returns { user, token } for use as an authenticated test client. */
-async function createAuthedUser(overrides = {}) {
-  const unique = Date.now() + Math.floor(Math.random() * 10000);
-  const passwordHash = await bcrypt.hash('Passw0rd1', 4);
+const created = [];
+
+/** A signed-in client for a new account. Extra fields override the account's own. */
+async function createClient(overrides = {}) {
   const user = await prisma.user.create({
     data: {
-      fullName: 'Test User',
-      email: `authed.${unique}@intellitrip.dev`,
-      mobile: `+9198765${String(unique).slice(-5)}`,
-      passwordHash,
+      fullName: 'Test Traveller',
+      email: `${crypto.randomUUID()}@example.com`,
+      passwordHash: 'unused',
       isEmailVerified: true,
-      isMobileVerified: true,
       preferences: { create: {} },
       ...overrides,
     },
   });
-  const token = signAccessToken(user);
-  return { user, token };
+  created.push(user.id);
+  const auth = `Bearer ${signAccessToken(user)}`;
+  const send = (method) => (path, body) => request(app)[method](`/api${path}`).set('Authorization', auth).send(body);
+  return { user, get: send('get'), post: send('post'), put: send('put'), patch: send('patch'), delete: send('delete') };
 }
 
-module.exports = { createAuthedUser };
+async function cleanUp() {
+  await prisma.user.deleteMany({ where: { id: { in: created } } });
+  await prisma.$disconnect();
+}
+
+module.exports = { createClient, cleanUp };
