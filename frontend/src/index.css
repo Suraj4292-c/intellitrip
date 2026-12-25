@@ -2,84 +2,96 @@
 @tailwind components;
 @tailwind utilities;
 
-html {
-  scroll-behavior: smooth;
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    @apply bg-paper font-sans text-[17px] leading-relaxed text-ink antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-bold leading-tight;
+    text-wrap: balance;
+  }
+  h1,
+  h2 {
+    font-stretch: 112%;
+    letter-spacing: -0.01em;
+  }
+  h1 {
+    @apply text-3xl sm:text-4xl;
+  }
+  h2 {
+    @apply text-2xl;
+  }
+  h3 {
+    @apply text-lg;
+  }
+  :focus-visible {
+    @apply outline outline-[3px] outline-offset-2 outline-highway;
+  }
 }
 
-body {
-  @apply bg-slate-50 text-slate-900 antialiased;
-  font-feature-settings: 'cv11', 'ss01';
+@layer components {
+  .page {
+    @apply mx-auto w-full max-w-page px-4 py-8 sm:px-6 sm:py-10;
+  }
+  .btn {
+    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md px-5 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .btn-primary {
+    @apply bg-board text-white hover:bg-board-dark;
+  }
+  .btn-plain {
+    @apply border border-ink/30 bg-white text-ink hover:border-ink;
+  }
+  .btn-danger {
+    @apply bg-danger text-white hover:bg-[#8c1d17];
+  }
+  .btn-icon {
+    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-ink/5 hover:text-ink;
+  }
+  .input {
+    @apply min-h-[48px] w-full rounded-md border border-ink/40 bg-white px-3 py-2 text-ink placeholder:text-muted focus:border-board aria-[invalid=true]:border-danger;
+  }
+  .chip {
+    @apply inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md border border-ink/30 bg-white px-4 transition-colors hover:border-ink;
+  }
+  .chip-on {
+    @apply border-board bg-board text-white hover:border-board;
+  }
+  .panel {
+    @apply rounded-lg border border-line bg-white;
+  }
+  .link {
+    @apply font-semibold text-board underline decoration-board/40 underline-offset-4 hover:decoration-board;
+  }
 }
 
-::selection {
-  @apply bg-brand-200 text-brand-900;
+.leaflet-container {
+  font: inherit;
+  z-index: 0;
 }
 
-.glass {
-  background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+@keyframes road {
+  to {
+    transform: translateX(-80px);
+  }
+}
+.road-dashes {
+  background: repeating-linear-gradient(90deg, #fff 0 44px, transparent 44px 80px);
+  animation: road 0.9s linear infinite;
 }
 
-.glass-dark {
-  background: rgba(3, 46, 77, 0.55);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-}
-
-.container-page {
-  @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
-}
-
-.btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
-}
-.btn-primary {
-  @apply btn bg-brand-600 text-white shadow-glow hover:bg-brand-700 active:scale-[0.98];
-}
-.btn-secondary {
-  @apply btn bg-white text-brand-700 border border-brand-200 hover:bg-brand-50 active:scale-[0.98];
-}
-.btn-ghost {
-  @apply btn bg-transparent text-slate-700 hover:bg-slate-100 active:scale-[0.98];
-}
-.btn-sunset {
-  @apply btn bg-gradient-to-r from-sunset-500 to-sunset-600 text-white shadow-glow hover:brightness-105 active:scale-[0.98];
-}
-
-.card {
-  @apply rounded-2xl bg-white shadow-card border border-slate-100;
-}
-
-.input {
-  @apply w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 transition;
-}
-
-.label {
-  @apply mb-1.5 block text-sm font-medium text-slate-700;
-}
-
-.skeleton {
-  @apply animate-pulse rounded-lg bg-slate-200/80;
-}
-
-.badge {
-  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold;
-}
-.badge-popular {
-  @apply badge bg-brand-100 text-brand-700;
-}
-.badge-hidden {
-  @apply badge bg-sunset-500/10 text-sunset-600;
-}
-.badge-dev {
-  @apply badge bg-amber-100 text-amber-700;
-}
-
-::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
-}
-::-webkit-scrollbar-thumb {
-  @apply bg-slate-300 rounded-full;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

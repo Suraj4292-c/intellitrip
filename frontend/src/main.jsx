@@ -1,11 +1,13 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import App from './App.jsx';
-import './i18n';
+import '@fontsource-variable/anek-latin/standard.css';
+import '@fontsource-variable/anek-devanagari/standard.css';
 import './index.css';
-import { AuthProvider } from './context/AuthContext.jsx';
-import { ToastProvider } from './context/ToastContext.jsx';
+import './lib/i18n';
+import App from './App';
+import { AuthProvider } from './lib/auth';
+import { ToastProvider } from './components/Toast';
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

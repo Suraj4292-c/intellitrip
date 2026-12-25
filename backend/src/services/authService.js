@@ -21,11 +21,12 @@ async function registerUser({ fullName, email, mobile, password }) {
 
   return prisma.user.create({
     data: { fullName, email, mobile: mobile || null, passwordHash: await hashPassword(password), preferences: { create: {} } },
+    include: { preferences: true },
   });
 }
 
 async function loginUser({ identifier, password }) {
-  const user = await prisma.user.findFirst({ where: { OR: [{ email: identifier.toLowerCase() }, { mobile: identifier }] } });
+  const user = await prisma.user.findFirst({ where: { OR: [{ email: identifier.toLowerCase() }, { mobile: identifier }] }, include: { preferences: true } });
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
     throw ApiError.unauthorized('That email or mobile number and password do not match.');
   }
@@ -34,13 +35,14 @@ async function loginUser({ identifier, password }) {
 }
 
 const markVerified = (id, channel) =>
-  prisma.user.update({ where: { id }, data: channel === 'EMAIL' ? { isEmailVerified: true } : { isMobileVerified: true } });
+  prisma.user.update({ where: { id }, data: channel === 'EMAIL' ? { isEmailVerified: true } : { isMobileVerified: true }, include: { preferences: true } });
 
 /** Sets a new password after an emailed code, and signs out every existing session. */
 const resetPassword = async (id, password) =>
   prisma.user.update({
     where: { id },
     data: { passwordHash: await hashPassword(password), isEmailVerified: true, tokenVersion: { increment: 1 } },
+    include: { preferences: true },
   });
 
 module.exports = { registerUser, loginUser, markVerified, resetPassword, toSafeUser };

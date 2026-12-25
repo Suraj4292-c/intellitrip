@@ -1,127 +1,66 @@
 import { Suspense, lazy } from 'react';
-import { Routes, Route } from 'react-router-dom';
-import MainLayout from './layouts/MainLayout';
-import AdminLayout from './layouts/AdminLayout';
-import ProtectedRoute from './components/ProtectedRoute';
-import PageLoader from './components/common/PageLoader';
+import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
+import Layout from './components/Layout';
+import { Loading } from './components/ui';
+import { useAuth } from './lib/auth';
 
-const LandingPage = lazy(() => import('./pages/LandingPage'));
-const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
-const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
-const VerifyOtpPage = lazy(() => import('./pages/auth/VerifyOtpPage'));
-const ExplorePage = lazy(() => import('./pages/ExplorePage'));
-const DestinationDetailPage = lazy(() => import('./pages/DestinationDetailPage'));
-const PlannerPage = lazy(() => import('./pages/planner/PlannerPage'));
-const TripsListPage = lazy(() => import('./pages/trips/TripsListPage'));
-const TripDetailPage = lazy(() => import('./pages/trips/TripDetailPage'));
-const BookingsPage = lazy(() => import('./pages/bookings/BookingsPage'));
-const BookingSearchPage = lazy(() => import('./pages/bookings/BookingSearchPage'));
-const PaymentPage = lazy(() => import('./pages/bookings/PaymentPage'));
-const EmergencyPage = lazy(() => import('./pages/EmergencyPage'));
-const ProfilePage = lazy(() => import('./pages/ProfilePage'));
-const AboutPage = lazy(() => import('./pages/AboutPage'));
-const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
+const Landing = lazy(() => import('./pages/Landing'));
+const LogIn = lazy(() => import('./pages/LogIn'));
+const Register = lazy(() => import('./pages/Register'));
+const Verify = lazy(() => import('./pages/Verify'));
+const ForgotPassword = lazy(() => import('./pages/ForgotPassword'));
+const Explore = lazy(() => import('./pages/Explore'));
+const Destination = lazy(() => import('./pages/Destination'));
+const Planner = lazy(() => import('./pages/Planner'));
+const Trips = lazy(() => import('./pages/Trips'));
+const Trip = lazy(() => import('./pages/trip/Trip'));
+const Bookings = lazy(() => import('./pages/Bookings'));
+const Emergency = lazy(() => import('./pages/Emergency'));
+const Saved = lazy(() => import('./pages/Saved'));
+const Profile = lazy(() => import('./pages/Profile'));
+const About = lazy(() => import('./pages/About'));
+const Privacy = lazy(() => import('./pages/Privacy'));
+const NotFound = lazy(() => import('./pages/NotFound'));
+const Admin = lazy(() => import('./pages/admin/Admin'));
 
-const AdminOverviewPage = lazy(() => import('./pages/admin/AdminOverviewPage'));
-const AdminUsersPage = lazy(() => import('./pages/admin/AdminUsersPage'));
-const AdminTripsPage = lazy(() => import('./pages/admin/AdminTripsPage'));
-const AdminBookingsPage = lazy(() => import('./pages/admin/AdminBookingsPage'));
-const AdminPlacesPage = lazy(() => import('./pages/admin/AdminPlacesPage'));
+const PageLoading = () => <div className="page"><Loading /></div>;
+
+function Private({ admin = false }) {
+  const { user, loading } = useAuth();
+  const location = useLocation();
+  if (loading) return <PageLoading />;
+  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  if (admin && user.role !== 'ADMIN') return <NotFound />;
+  return <Outlet />;
+}
 
 export default function App() {
   return (
-    <Suspense fallback={<PageLoader />}>
+    <Suspense fallback={<PageLoading />}>
       <Routes>
-        <Route element={<MainLayout />}>
-          <Route path="/" element={<LandingPage />} />
-          <Route path="/login" element={<LoginPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/verify" element={<VerifyOtpPage />} />
-          <Route path="/explore" element={<ExplorePage />} />
-          <Route path="/destinations/:slug" element={<DestinationDetailPage />} />
-          <Route path="/about" element={<AboutPage />} />
-
-          <Route
-            path="/planner"
-            element={
-              <ProtectedRoute>
-                <PlannerPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/trips"
-            element={
-              <ProtectedRoute>
-                <TripsListPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/trips/:id"
-            element={
-              <ProtectedRoute>
-                <TripDetailPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/bookings"
-            element={
-              <ProtectedRoute>
-                <BookingsPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/bookings/search"
-            element={
-              <ProtectedRoute>
-                <BookingSearchPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/bookings/:id/pay"
-            element={
-              <ProtectedRoute>
-                <PaymentPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/emergency"
-            element={
-              <ProtectedRoute>
-                <EmergencyPage />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/profile"
-            element={
-              <ProtectedRoute>
-                <ProfilePage />
-              </ProtectedRoute>
-            }
-          />
-
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-
-        <Route
-          path="/admin"
-          element={
-            <ProtectedRoute adminOnly>
-              <AdminLayout />
-            </ProtectedRoute>
-          }
-        >
-          <Route index element={<AdminOverviewPage />} />
-          <Route path="users" element={<AdminUsersPage />} />
-          <Route path="trips" element={<AdminTripsPage />} />
-          <Route path="bookings" element={<AdminBookingsPage />} />
-          <Route path="places" element={<AdminPlacesPage />} />
+        <Route element={<Layout />}>
+          <Route path="/" element={<Landing />} />
+          <Route path="/login" element={<LogIn />} />
+          <Route path="/register" element={<Register />} />
+          <Route path="/forgot-password" element={<ForgotPassword />} />
+          <Route path="/explore" element={<Explore />} />
+          <Route path="/destinations/:slug" element={<Destination />} />
+          <Route path="/emergency" element={<Emergency />} />
+          <Route path="/about" element={<About />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route element={<Private />}>
+            <Route path="/verify" element={<Verify />} />
+            <Route path="/planner" element={<Planner />} />
+            <Route path="/trips" element={<Trips />} />
+            <Route path="/trips/:id" element={<Trip />} />
+            <Route path="/bookings" element={<Bookings />} />
+            <Route path="/saved" element={<Saved />} />
+            <Route path="/profile" element={<Profile />} />
+          </Route>
+          <Route element={<Private admin />}>
+            <Route path="/admin" element={<Admin />} />
+          </Route>
+          <Route path="*" element={<NotFound />} />
         </Route>
       </Routes>
     </Suspense>
