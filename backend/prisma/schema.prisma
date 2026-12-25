@@ -1,0 +1,493 @@
+// IntelliTrip - PostgreSQL schema (Prisma ORM)
+// Run: npx prisma migrate dev --name init
+// Then: npx prisma db seed
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ------------------------------------------------------------------
+// ENUMS
+// ------------------------------------------------------------------
+
+enum Role {
+  TRAVELER
+  PARTNER
+  ADMIN
+}
+
+enum OtpChannel {
+  EMAIL
+  MOBILE
+}
+
+enum OtpPurpose {
+  REGISTRATION
+  LOGIN
+  PASSWORD_RESET
+}
+
+enum BudgetStyle {
+  BUDGET
+  MODERATE
+  LUXURY
+}
+
+enum PlaceType {
+  POPULAR
+  HIDDEN_GEM
+}
+
+enum TripStatus {
+  DRAFT
+  PLANNED
+  ONGOING
+  COMPLETED
+  CANCELLED
+}
+
+enum ItineraryItemType {
+  POPULAR
+  HIDDEN_GEM
+  CUSTOM
+}
+
+enum BookingCategory {
+  FLIGHT
+  HOTEL
+  CAB
+  EXPERIENCE
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  FAILED
+  CANCELLED
+  COMPLETED
+}
+
+enum PaymentStatus {
+  CREATED
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum PaymentMethod {
+  UPI
+  CARD
+  NETBANKING
+  WALLET
+  MOCK
+}
+
+enum ExpenseCategory {
+  HOTEL
+  FOOD
+  TRANSPORT
+  ACTIVITIES
+  SHOPPING
+  OTHER
+}
+
+// ------------------------------------------------------------------
+// USERS & AUTH
+// ------------------------------------------------------------------
+
+model User {
+  id                String   @id @default(uuid())
+  fullName          String
+  email             String   @unique
+  mobile            String   @unique
+  passwordHash      String
+  role              Role     @default(TRAVELER)
+  profilePhotoUrl   String?
+  language          String   @default("en")
+  isEmailVerified   Boolean  @default(false)
+  isMobileVerified  Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  preferences       UserPreference?
+  trips             Trip[]
+  bookings          Booking[]
+  payments          Payment[]
+  expensesPaid      Expense[]        @relation("ExpensePayer")
+  expenseSplits     ExpenseSplit[]
+  emergencyContacts EmergencyContact[]
+  reviews           Review[]
+  savedPlaces       SavedPlace[]
+  otpVerifications  OtpVerification[]
+  tripMembers       TripMember[]
+
+  @@index([email])
+  @@index([mobile])
+}
+
+model OtpVerification {
+  id          String     @id @default(uuid())
+  userId      String?
+  user        User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  channel     OtpChannel
+  purpose     OtpPurpose @default(REGISTRATION)
+  destination String // email address or mobile number this OTP was sent to
+  codeHash    String // OTP is never stored in plaintext
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  attempts    Int        @default(0)
+  createdAt   DateTime   @default(now())
+
+  @@index([destination, channel])
+  @@index([userId])
+}
+
+model UserPreference {
+  id                     String      @id @default(uuid())
+  userId                 String      @unique
+  user                   User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  budgetStyle            BudgetStyle @default(MODERATE)
+  interests              String[]    @default([])
+  foodPreferences        String[]    @default([])
+  accommodationPrefs     String[]    @default([])
+  activityPrefs          String[]    @default([])
+  travelStyle            String?
+  favoriteDestinationIds String[]    @default([])
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+}
+
+// ------------------------------------------------------------------
+// DESTINATIONS & PLACES (curated data used by RAG retrieval)
+// ------------------------------------------------------------------
+
+model Destination {
+  id          String   @id @default(uuid())
+  name        String
+  slug        String   @unique
+  country     String   @default("India")
+  state       String?
+  description String
+  heroImageUrl String?
+  latitude    Float
+  longitude   Float
+  bestSeason  String?
+  avgDailyBudgetInr Int?
+  tags        String[] @default([])
+  isFeatured  Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  places      Place[]
+  trips       Trip[]
+  reviews     Review[]
+
+  @@index([slug])
+  @@index([isFeatured])
+}
+
+model PlaceCategory {
+  id    String  @id @default(uuid())
+  name  String  @unique // Beaches, Mountains, Adventure, Nature, Food, History, Shopping, Family, Photography, Spiritual, Nightlife, Hidden Gems
+  slug  String  @unique
+  icon  String?
+
+  places PlaceCategoryOnPlace[]
+}
+
+model Place {
+  id             String    @id @default(uuid())
+  destinationId  String
+  destination    Destination @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  name           String
+  description    String
+  type           PlaceType @default(POPULAR)
+  imageUrl       String?
+  latitude       Float
+  longitude      Float
+  rating         Float?
+  ratingSource   String? // e.g. "Google Places", "Curated" - never fake reviews as real
+  avgCostInr     Int?
+  openingHours   String?
+  address        String?
+  isVerified     Boolean   @default(true) // false => "unverified / community-sourced" wording in UI
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  categories     PlaceCategoryOnPlace[]
+  itineraryItems ItineraryItem[]
+  reviews        Review[]
+  savedBy        SavedPlace[]
+
+  @@index([destinationId])
+  @@index([type])
+}
+
+model PlaceCategoryOnPlace {
+  placeId    String
+  categoryId String
+  place      Place         @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  category   PlaceCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([placeId, categoryId])
+}
+
+// ------------------------------------------------------------------
+// TRIPS / AI ITINERARY
+// ------------------------------------------------------------------
+
+model Trip {
+  id               String      @id @default(uuid())
+  userId           String
+  user             User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  destinationId    String?
+  destination      Destination? @relation(fields: [destinationId], references: [id])
+  title            String
+  summary          String?
+  startLocation    String?
+  startDate        DateTime
+  endDate          DateTime
+  travelers        Int         @default(1)
+  budgetInr        Int?
+  estimatedBudgetInr Int?
+  tripType         String?
+  interests        String[]    @default([])
+  status           TripStatus  @default(DRAFT)
+  aiRawRequest     String?     // original natural-language prompt, if any
+  aiModelUsed      String?
+  isAiGenerated    Boolean     @default(false)
+  coverImageUrl    String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+
+  days             TripDay[]
+  members          TripMember[]
+  bookings         Booking[]
+  expenses         Expense[]
+  emergencyContacts EmergencyContact[]
+
+  @@index([userId])
+  @@index([status])
+}
+
+model TripMember {
+  id        String   @id @default(uuid())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  name      String
+  email     String?
+  createdAt DateTime @default(now())
+
+  expenseSplits ExpenseSplit[]
+
+  @@unique([tripId, email])
+  @@index([tripId])
+}
+
+model TripDay {
+  id        String   @id @default(uuid())
+  tripId    String
+  trip      Trip     @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  dayNumber Int
+  date      DateTime
+  title     String?
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  items     ItineraryItem[]
+
+  @@unique([tripId, dayNumber])
+  @@index([tripId])
+}
+
+model ItineraryItem {
+  id              String            @id @default(uuid())
+  tripDayId       String
+  tripDay         TripDay           @relation(fields: [tripDayId], references: [id], onDelete: Cascade)
+  placeId         String?
+  place           Place?            @relation(fields: [placeId], references: [id])
+  orderIndex      Int               @default(0)
+  name            String
+  description     String?
+  location        String?
+  latitude        Float?
+  longitude       Float?
+  startTime       String?
+  duration        String?
+  estimatedCostInr Int?
+  category        String?
+  type            ItineraryItemType @default(POPULAR)
+  weatherNote     String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([tripDayId])
+}
+
+// ------------------------------------------------------------------
+// BOOKINGS
+// ------------------------------------------------------------------
+
+model Booking {
+  id               String          @id @default(uuid())
+  userId           String
+  user             User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tripId           String?
+  trip             Trip?           @relation(fields: [tripId], references: [id])
+  category         BookingCategory
+  provider         String // e.g. "mock", "amadeus"
+  status           BookingStatus   @default(PENDING)
+  totalAmountInr   Int
+  currency         String          @default("INR")
+  providerRef      String? // external booking reference/PNR
+  metadata         Json? // raw provider search/booking payload for audit
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  items            BookingItem[]
+  payments         Payment[]
+
+  @@index([userId])
+  @@index([tripId])
+  @@index([status])
+}
+
+model BookingItem {
+  id             String  @id @default(uuid())
+  bookingId      String
+  booking        Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  name           String
+  description    String?
+  quantity       Int     @default(1)
+  unitPriceInr   Int
+  metadata       Json?
+
+  @@index([bookingId])
+}
+
+// ------------------------------------------------------------------
+// PAYMENTS (UPI-first payment gateway abstraction)
+// ------------------------------------------------------------------
+
+model Payment {
+  id              String        @id @default(uuid())
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  bookingId       String?
+  booking         Booking?      @relation(fields: [bookingId], references: [id])
+  provider        String // "mock" | "razorpay"
+  method          PaymentMethod @default(UPI)
+  status          PaymentStatus @default(CREATED)
+  amountInr       Int
+  currency        String        @default("INR")
+  providerOrderId String?
+  providerPaymentId String?
+  providerSignature String?
+  upiApp          String? // gpay | phonepe | paytm | other
+  failureReason   String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([bookingId])
+  @@index([status])
+}
+
+// ------------------------------------------------------------------
+// EXPENSES
+// ------------------------------------------------------------------
+
+model Expense {
+  id          String          @id @default(uuid())
+  tripId      String
+  trip        Trip            @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  paidByUserId String
+  paidBy      User            @relation("ExpensePayer", fields: [paidByUserId], references: [id])
+  category    ExpenseCategory @default(OTHER)
+  title       String
+  amountInr   Int
+  notes       String?
+  spentAt     DateTime        @default(now())
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  splits      ExpenseSplit[]
+
+  @@index([tripId])
+}
+
+model ExpenseSplit {
+  id            String      @id @default(uuid())
+  expenseId     String
+  expense       Expense     @relation(fields: [expenseId], references: [id], onDelete: Cascade)
+  tripMemberId  String?
+  tripMember    TripMember? @relation(fields: [tripMemberId], references: [id])
+  userId        String?
+  user          User?       @relation(fields: [userId], references: [id])
+  shareAmountInr Int
+  isSettled     Boolean     @default(false)
+
+  @@index([expenseId])
+}
+
+// ------------------------------------------------------------------
+// EMERGENCY / SAFETY
+// ------------------------------------------------------------------
+
+model EmergencyContact {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tripId    String?
+  trip      Trip?    @relation(fields: [tripId], references: [id])
+  name      String
+  relation  String?
+  phone     String
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ------------------------------------------------------------------
+// REVIEWS & SAVED PLACES
+// ------------------------------------------------------------------
+
+model Review {
+  id            String       @id @default(uuid())
+  userId        String
+  user          User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeId       String?
+  place         Place?       @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  destinationId String?
+  destination   Destination? @relation(fields: [destinationId], references: [id], onDelete: Cascade)
+  rating        Int
+  comment       String?
+  createdAt     DateTime     @default(now())
+
+  @@index([placeId])
+  @@index([destinationId])
+  @@index([userId])
+}
+
+model SavedPlace {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  placeId   String
+  place     Place    @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, placeId])
+  @@index([userId])
+}

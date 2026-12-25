@@ -1,0 +1,85 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  @apply bg-slate-50 text-slate-900 antialiased;
+  font-feature-settings: 'cv11', 'ss01';
+}
+
+::selection {
+  @apply bg-brand-200 text-brand-900;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-dark {
+  background: rgba(3, 46, 77, 0.55);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.container-page {
+  @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
+}
+
+.btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
+}
+.btn-primary {
+  @apply btn bg-brand-600 text-white shadow-glow hover:bg-brand-700 active:scale-[0.98];
+}
+.btn-secondary {
+  @apply btn bg-white text-brand-700 border border-brand-200 hover:bg-brand-50 active:scale-[0.98];
+}
+.btn-ghost {
+  @apply btn bg-transparent text-slate-700 hover:bg-slate-100 active:scale-[0.98];
+}
+.btn-sunset {
+  @apply btn bg-gradient-to-r from-sunset-500 to-sunset-600 text-white shadow-glow hover:brightness-105 active:scale-[0.98];
+}
+
+.card {
+  @apply rounded-2xl bg-white shadow-card border border-slate-100;
+}
+
+.input {
+  @apply w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 transition;
+}
+
+.label {
+  @apply mb-1.5 block text-sm font-medium text-slate-700;
+}
+
+.skeleton {
+  @apply animate-pulse rounded-lg bg-slate-200/80;
+}
+
+.badge {
+  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold;
+}
+.badge-popular {
+  @apply badge bg-brand-100 text-brand-700;
+}
+.badge-hidden {
+  @apply badge bg-sunset-500/10 text-sunset-600;
+}
+.badge-dev {
+  @apply badge bg-amber-100 text-amber-700;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-slate-300 rounded-full;
+}

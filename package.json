@@ -1,0 +1,29 @@
+{
+  "name": "intellitrip",
+  "version": "1.0.0",
+  "private": true,
+  "description": "IntelliTrip - AI-Driven Travel Planning and Booking Platform (monorepo root)",
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
+  "scripts": {
+    "install:all": "npm install --prefix backend && npm install --prefix frontend",
+    "dev:backend": "npm run dev --prefix backend",
+    "dev:frontend": "npm run dev --prefix frontend",
+    "dev": "concurrently -n BACKEND,FRONTEND -c blue,green \"npm:dev:backend\" \"npm:dev:frontend\"",
+    "build": "npm run build --prefix backend && npm run build --prefix frontend",
+    "migrate": "npm run prisma:migrate --prefix backend",
+    "seed": "npm run prisma:seed --prefix backend",
+    "test": "npm run test --prefix backend && npm run test --prefix frontend",
+    "docker:up": "docker compose up -d",
+    "docker:down": "docker compose down"
+  },
+  "devDependencies": {
+    "concurrently": "^8.2.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "license": "MIT"
+}

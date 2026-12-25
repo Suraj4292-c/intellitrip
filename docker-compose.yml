@@ -1,0 +1,43 @@
+version: "3.9"
+
+# IntelliTrip local development infrastructure.
+# Brings up PostgreSQL (primary datastore). The backend and frontend are run
+# with `npm run dev` on the host (see README.md) so that hot-reload works
+# smoothly, but you may containerize them later for production.
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: intellitrip-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-intellitrip}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-intellitrip_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-intellitrip}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - intellitrip_pgdata:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-intellitrip}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: intellitrip-pgadmin
+    restart: unless-stopped
+    profiles: ["tools"]
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@intellitrip.local
+      PGADMIN_DEFAULT_PASSWORD: admin
+    ports:
+      - "5050:80"
+    depends_on:
+      - postgres
+
+volumes:
+  intellitrip_pgdata:
+    driver: local
