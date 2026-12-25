@@ -4,7 +4,7 @@
  */
 const { PrismaClient } = require('@prisma/client');
 const { CATEGORIES, DESTINATIONS } = require('./guides');
-const { findPhoto } = require('./wikiPhoto');
+const { findPhotos } = require('./wikiPhoto');
 
 const prisma = new PrismaClient();
 
@@ -31,47 +31,36 @@ async function addGuides() {
   }
 }
 
+// An earlier deployment stored a locator map as the photo of one island.
+const needsPhoto = (url) => !url || /\/Location_of_/.test(url);
+
 /** Fills in missing photos. Without the network the site still works and shows its own artwork. */
 async function addPhotos() {
-  const missing = [];
-  let failures = 0;
-  const lookUp = async (title) => {
-    if (failures >= 3) return null;
-    try {
-      const photo = await findPhoto(title);
-      if (!photo) missing.push(title);
-      return photo;
-    } catch (err) {
-      failures += 1;
-      missing.push(`${title} (${err.message})`);
-      return null;
-    }
-  };
-
+  const wanted = [];
   for (const { slug, wiki, places } of DESTINATIONS) {
     const destination = await prisma.destination.findUnique({ where: { slug }, include: { places: true } });
     if (!destination) continue;
-    if (!destination.heroImageUrl) {
-      const photo = await lookUp(wiki);
-      if (photo) {
-        await prisma.destination.update({
-          where: { id: destination.id },
-          data: { heroImageUrl: photo.url, imageCredit: photo.credit, imageSourceUrl: photo.sourceUrl },
-        });
-      }
-    }
-    for (const place of destination.places.filter((p) => !p.imageUrl)) {
+    if (needsPhoto(destination.heroImageUrl)) wanted.push({ article: wiki, model: 'destination', id: destination.id, field: 'heroImageUrl' });
+    for (const place of destination.places.filter((p) => needsPhoto(p.imageUrl))) {
       const article = places.find((p) => p.name === place.name)?.wiki;
-      const photo = article && (await lookUp(article));
-      if (photo) {
-        await prisma.place.update({
-          where: { id: place.id },
-          data: { imageUrl: photo.url, imageCredit: photo.credit, imageSourceUrl: photo.sourceUrl },
-        });
-      }
+      if (article) wanted.push({ article, model: 'place', id: place.id, field: 'imageUrl' });
     }
   }
-  if (missing.length) console.warn(`No photo found for: ${missing.join('; ')}`);
+  if (!wanted.length) return;
+
+  let photos;
+  try {
+    photos = await findPhotos(wanted.map((w) => w.article));
+  } catch (err) {
+    console.warn(`Photos were skipped this time: ${err.message}`);
+    return;
+  }
+  for (const { article, model, id, field } of wanted) {
+    const photo = photos.get(article);
+    if (photo) await prisma[model].update({ where: { id }, data: { [field]: photo.url, imageCredit: photo.credit, imageSourceUrl: photo.sourceUrl } });
+  }
+  const missing = wanted.filter((w) => !photos.has(w.article)).map((w) => w.article);
+  console.log(`Added ${wanted.length - missing.length} photos${missing.length ? `. No photo found for: ${missing.join('; ')}` : ''}`);
 }
 
 addGuides()
