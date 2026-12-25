@@ -1,5 +1,7 @@
 # IntelliTrip
 
+**Live site:** https://intellitrip-fawn.vercel.app
+
 Plans trips across India: a plan for each day, live weather, maps, hidden gems, saved bookings, shared expenses and emergency help. In English, Hindi and Marathi.
 
 ## What is inside
