@@ -12,7 +12,7 @@ export const INTERESTS = [
   ['spiritual', 'Spiritual'],
   ['nightlife', 'Nightlife'],
 ];
-export const TRIP_TYPES = ['Solo', 'Couple', 'Family', 'Friends', 'Work'];
+export const TRIP_TYPES = ['Leisure', 'Adventure', 'Romantic', 'Family', 'Solo', 'Friends Group', 'Business + Leisure'];
 export const FOOD = ['Vegetarian', 'Vegan', 'Jain', 'Halal', 'Local dishes', 'Seafood'];
 export const BUDGET_STYLES = [
   ['BUDGET', 'Low cost'],

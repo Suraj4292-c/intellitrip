@@ -4,15 +4,15 @@ import 'leaflet/dist/leaflet.css';
 import { MapContainer, Marker, Polyline, Popup, TileLayer, useMap } from 'react-leaflet';
 import { useTranslation } from 'react-i18next';
 
-const PIN = { popular: ['#f5b800', '#1c2321'], hidden_gem: ['#0f6b47', '#fff'], custom: ['#b8430f', '#fff'] };
+const COLOURS = { popular: '#0081d1', hidden_gem: '#f24405', custom: '#64748b' };
 
-/** A numbered pin in the colour of its kind of place. The label is always our own text. */
+/** A round marker in the colour of its kind of place. The label is always our own text. */
 function pinIcon(type, label) {
-  const [fill, text] = PIN[type] || PIN.custom;
+  const size = label ? 26 : 18;
   const pin = document.createElement('div');
-  pin.style.cssText = `display:grid;place-items:center;width:30px;height:34px;border:2px solid #1c2321;border-radius:15px 15px 3px 3px;background:${fill};color:${text};font-weight:800;font-size:15px;line-height:1`;
+  pin.style.cssText = `display:grid;place-items:center;width:${size}px;height:${size}px;border:2px solid #fff;border-radius:50%;background:${COLOURS[type] || COLOURS.custom};color:#fff;font-weight:700;font-size:12px;line-height:1;box-shadow:0 2px 6px rgba(15,23,42,.35)`;
   pin.textContent = label;
-  return L.divIcon({ html: pin, className: '', iconSize: [30, 34], iconAnchor: [15, 34], popupAnchor: [0, -34] });
+  return L.divIcon({ html: pin, className: '', iconSize: [size, size], iconAnchor: [size / 2, size / 2], popupAnchor: [0, -size / 2] });
 }
 
 function FitToPoints({ points }) {
@@ -26,18 +26,22 @@ function FitToPoints({ points }) {
   return null;
 }
 
-/** Points are { latitude, longitude, name, type, label }. `route` joins them in order. */
-export default function MapView({ points, route = false, className = 'h-80' }) {
+/**
+ * Points are { latitude, longitude, name, type, label }. `route` joins them in order, and
+ * `revealCount` shows only the first few, for drawing a new trip step by step.
+ */
+export default function MapView({ points, route = false, revealCount = Infinity, className = 'h-[420px]' }) {
   const { t } = useTranslation();
   const located = points.filter((p) => p.latitude != null && p.longitude != null);
   if (!located.length) return null;
+  const visible = located.slice(0, Math.max(1, revealCount));
   return (
-    <div role="region" aria-label={t('Map')} className={`overflow-hidden rounded-lg border border-line ${className}`}>
+    <div role="region" aria-label={t('Map')} className={`overflow-hidden rounded-2xl border border-slate-100 shadow-card ${className}`}>
       <MapContainer center={[located[0].latitude, located[0].longitude]} zoom={11} scrollWheelZoom={false} className="h-full w-full">
         <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' />
-        {route && <Polyline positions={located.map((p) => [p.latitude, p.longitude])} pathOptions={{ color: '#1c2321', weight: 3, dashArray: '8 8' }} />}
-        {located.map((p, i) => (
-          <Marker key={`${p.name}-${i}`} position={[p.latitude, p.longitude]} icon={pinIcon(p.type, p.label ?? String(i + 1))} title={p.name} alt={p.name}>
+        {route && <Polyline positions={visible.map((p) => [p.latitude, p.longitude])} pathOptions={{ color: '#0081d1', weight: 4, opacity: 0.9 }} />}
+        {visible.map((p, i) => (
+          <Marker key={`${p.name}-${i}`} position={[p.latitude, p.longitude]} icon={pinIcon(p.type, p.label || '')} title={p.name} alt={p.name}>
             <Popup>
               <strong>{p.name}</strong>
               <br />
@@ -48,5 +52,16 @@ export default function MapView({ points, route = false, className = 'h-80' }) {
         <FitToPoints points={located} />
       </MapContainer>
     </div>
+  );
+}
+
+export function MapLegend() {
+  const { t } = useTranslation();
+  return (
+    <ul className="flex flex-wrap gap-3 text-xs text-slate-500">
+      {[['popular', 'Popular'], ['hidden_gem', 'Hidden Gem'], ['custom', 'Suggested']].map(([type, label]) => (
+        <li key={type} className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full" style={{ background: COLOURS[type] }} /> {t(label)}</li>
+      ))}
+    </ul>
   );
 }

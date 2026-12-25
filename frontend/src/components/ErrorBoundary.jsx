@@ -12,10 +12,10 @@ export default class ErrorBoundary extends Component {
   render() {
     if (!this.state.failed) return this.props.children;
     return (
-      <div className="page flex flex-col items-start gap-4">
-        <h1>{i18n.t('This page could not be shown')}</h1>
-        <p>{i18n.t('Reload to try again. A new version of the site may be available.')}</p>
-        <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>{i18n.t('Reload')}</button>
+      <div className="flex min-h-[60vh] flex-col items-center justify-center gap-3 px-4 text-center">
+        <h1 className="font-display text-2xl font-bold">{i18n.t('This page could not be shown')}</h1>
+        <p className="text-slate-500">{i18n.t('Reload to try again. A new version of the site may be available.')}</p>
+        <button type="button" className="btn-primary mt-4" onClick={() => window.location.reload()}>{i18n.t('Reload')}</button>
       </div>
     );
   }

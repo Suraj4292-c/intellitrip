@@ -4,9 +4,9 @@ const url = (base, params) => `${base}?${new URLSearchParams(Object.entries(para
 export const CATEGORIES = [
   ['FLIGHT', 'Flights'],
   ['TRAIN', 'Trains'],
-  ['HOTEL', 'Stays'],
+  ['HOTEL', 'Hotels'],
   ['CAB', 'Cabs'],
-  ['EXPERIENCE', 'Things to do'],
+  ['EXPERIENCE', 'Experiences'],
 ];
 
 /** Which inputs each kind of search uses. */

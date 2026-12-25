@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Download, Pencil, Trash2 } from 'lucide-react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Calendar, Download, Gem, IndianRupee, Pencil, Plus, Ticket, Trash2, Users } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useToast } from '../../components/Toast';
-import { Button, ConfirmDialog, Dialog, Field, FormError, LoadError, Loading } from '../../components/ui';
+import { Button, ConfirmDialog, Dialog, Field, FormError, LoadError, PageLoader } from '../../components/ui';
 import { api } from '../../lib/api';
 import { formatDateRange, formatInr } from '../../lib/format';
 import { useAction, useFetch, useTitle, useValues } from '../../lib/hooks';
@@ -13,7 +13,7 @@ import Expenses from './Expenses';
 import People from './People';
 import Plan from './Plan';
 
-const TABS = [['plan', 'Plan'], ['bookings', 'Bookings'], ['expenses', 'Expenses'], ['people', 'People']];
+const TABS = [['plan', 'Itinerary'], ['bookings', 'Bookings'], ['expenses', 'Expenses'], ['people', 'Travelers']];
 
 function EditTrip({ trip, onClose, onSaved }) {
   const { t } = useTranslation();
@@ -27,8 +27,8 @@ function EditTrip({ trip, onClose, onSaved }) {
     <Dialog title={t('Edit trip')} onClose={onClose}>
       <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); save.run(); }}>
         <Field label={t('Trip name')} error={save.fields.title}><input {...bind('title')} maxLength={120} /></Field>
-        <Field label={t('Travellers')} error={save.fields.travelers}><input type="number" min="1" max="30" inputMode="numeric" {...bind('travelers')} /></Field>
-        <Field label={t('Total budget in ₹')} optional error={save.fields.budgetInr}><input type="number" min="0" inputMode="numeric" {...bind('budgetInr')} /></Field>
+        <Field label={t('Travelers')} error={save.fields.travelers}><input type="number" min="1" max="30" inputMode="numeric" {...bind('travelers')} /></Field>
+        <Field label={t('Total budget (₹)')} optional error={save.fields.budgetInr}><input type="number" min="0" inputMode="numeric" {...bind('budgetInr')} /></Field>
         <FormError error={save.error} shown={['title', 'travelers', 'budgetInr']} />
         <Button type="submit" busy={save.busy}>{t('Save changes')}</Button>
       </form>
@@ -43,6 +43,7 @@ export default function Trip() {
   const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState(null);
+  const [adding, setAdding] = useState(false);
   const [changed, setChanged] = useState(null);
   const { data: loaded, error, loading, reload } = useFetch(`/trips/${id}`);
   // The last good copy stays on screen while a fresh one loads.
@@ -61,34 +62,41 @@ export default function Trip() {
     navigate('/trips', { replace: true });
   });
 
-  if (loading && !data) return <div className="page"><Loading /></div>;
+  if (loading && !data) return <PageLoader />;
   if (error?.status === 404) return <NotFound />;
-  if (!data) return <div className="page"><LoadError error={error} onRetry={reload} /></div>;
+  if (!data) return <div className="container-page py-16"><LoadError error={error} onRetry={reload} /></div>;
   const { trip } = data;
-  const people = trip.travelers === 1 ? t('1 traveller') : t('{{n}} travellers', { n: trip.travelers });
+  const people = trip.travelers === 1 ? t('1 traveler') : t('{{n}} travelers', { n: trip.travelers });
+  const gems = itinerary.days.reduce((n, d) => n + d.activities.filter((a) => a.type === 'hidden_gem').length, 0);
+  const search = new URLSearchParams({ tripId: trip.id, destination: trip.destination?.name || '', start: itinerary.startDate, end: itinerary.endDate });
   return (
-    <div className="page">
-      <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+    <div className="container-page py-12">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1>{itinerary.tripTitle}</h1>
-          <p className="mt-1 text-muted">{formatDateRange(itinerary.startDate, itinerary.endDate)}, {people}</p>
-          {itinerary.estimatedBudget > 0 && <p className="mt-1 font-semibold">{t('Estimated cost for everyone: {{amount}}', { amount: formatInr(itinerary.estimatedBudget) })}</p>}
+          <h1 className="font-display text-2xl font-bold sm:text-3xl">{itinerary.tripTitle}</h1>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1.5 text-sm text-slate-500">
+            <span className="flex items-center gap-1.5"><Calendar aria-hidden className="h-4 w-4" /> {formatDateRange(itinerary.startDate, itinerary.endDate)}</span>
+            <span className="flex items-center gap-1.5"><Users aria-hidden className="h-4 w-4" /> {people}</span>
+            {itinerary.estimatedBudget > 0 && <span className="flex items-center gap-1.5"><IndianRupee aria-hidden className="h-4 w-4" /> {t('{{amount}} estimated', { amount: formatInr(itinerary.estimatedBudget) })}</span>}
+            {gems > 0 && <span className="flex items-center gap-1.5 text-sunset-600"><Gem aria-hidden className="h-4 w-4" /> {gems === 1 ? t('1 hidden gem') : t('{{n}} hidden gems', { n: gems })}</span>}
+          </div>
         </div>
-        <div className="flex shrink-0 gap-2">
-          {itinerary.days.length > 0 && <Button variant="plain" busy={pdf.busy} onClick={() => pdf.run()}>{!pdf.busy && <Download aria-hidden className="h-5 w-5" />}{t('Download PDF')}</Button>}
-          <button type="button" className="btn-icon border border-ink/30" aria-label={t('Edit trip')} onClick={() => setDialog('edit')}><Pencil aria-hidden className="h-5 w-5" /></button>
-          <button type="button" className="btn-icon border border-ink/30 hover:text-danger" aria-label={t('Delete trip')} onClick={() => setDialog('delete')}><Trash2 aria-hidden className="h-5 w-5" /></button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link to={`/bookings/search?${search}`} className="btn-secondary !px-5"><Ticket aria-hidden className="h-4 w-4" /> {t('Book for this trip')}</Link>
+          {itinerary.days.length > 0 && <Button className="!px-5" busy={pdf.busy} onClick={() => pdf.run()}>{!pdf.busy && <Download aria-hidden className="h-4 w-4" />}{t('Export PDF')}</Button>}
+          <button type="button" className="icon-btn" aria-label={t('Edit trip')} onClick={() => setDialog('edit')}><Pencil aria-hidden className="h-4 w-4" /></button>
+          <button type="button" className="icon-btn hover:text-rose-500" aria-label={t('Delete trip')} onClick={() => setDialog('delete')}><Trash2 aria-hidden className="h-4 w-4" /></button>
         </div>
       </div>
 
-      <nav aria-label={t('Trip sections')} className="mb-8 mt-6 flex overflow-x-auto border-b border-line">
+      <nav aria-label={t('Trip sections')} className="mb-6 flex gap-2 overflow-x-auto border-b border-slate-200">
         {TABS.map(([key, label]) => (
           <button
             key={key}
             type="button"
             aria-current={tab === key ? 'page' : undefined}
             onClick={() => setParams(key === 'plan' ? {} : { tab: key }, { replace: true })}
-            className={`-mb-px min-h-[48px] whitespace-nowrap border-b-4 px-4 font-semibold -outline-offset-2 ${tab === key ? 'border-highway' : 'border-transparent text-muted hover:text-ink'}`}
+            className={`-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium -outline-offset-2 transition ${tab === key ? 'border-brand-600 text-brand-700' : 'border-transparent text-slate-500 hover:text-slate-700'}`}
           >
             {t(label)}
           </button>
@@ -96,7 +104,12 @@ export default function Trip() {
       </nav>
 
       {tab === 'plan' && <Plan itinerary={itinerary} onChanged={(next) => setChanged({ source: data, itinerary: next })} reload={reload} />}
-      {tab === 'bookings' && <BookingList tripId={trip.id} />}
+      {tab === 'bookings' && (
+        <>
+          <div className="mb-6 flex justify-end"><Button onClick={() => setAdding(true)}><Plus aria-hidden className="h-4 w-4" /> {t('Save a booking')}</Button></div>
+          <BookingList tripId={trip.id} adding={adding} setAdding={setAdding} />
+        </>
+      )}
       {tab === 'expenses' && <Expenses trip={trip} />}
       {tab === 'people' && <People trip={trip} reload={reload} />}
 

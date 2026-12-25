@@ -8,7 +8,7 @@ import PlaceCard from './PlaceCard';
 import { useToast } from './Toast';
 
 /** Place cards with working save and add-to-trip buttons. Visitors are sent to log in first. */
-export default function PlaceGrid({ places, numbered = false, destinationId, onUnsave }) {
+export default function PlaceGrid({ places, columns = 3, destinationId, onUnsave }) {
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -46,9 +46,9 @@ export default function PlaceGrid({ places, numbered = false, destinationId, onU
 
   return (
     <>
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className={`grid grid-cols-1 gap-6 sm:grid-cols-2 ${columns === 3 ? 'lg:grid-cols-3' : ''}`}>
         {places.map((place, i) => (
-          <PlaceCard key={place.id} place={place} label={numbered ? i + 1 : null} saved={saved.has(place.id)} onToggleSave={signedIn(toggleSave)} onAdd={signedIn(setAdding)} />
+          <PlaceCard key={place.id} place={place} index={i} saved={saved.has(place.id)} onToggleSave={signedIn(toggleSave)} onAdd={signedIn(setAdding)} />
         ))}
       </div>
       {adding && <AddToTrip place={adding} destinationId={destinationId || adding.destinationId} onClose={() => setAdding(null)} />}

@@ -1,10 +1,12 @@
 import { Link, useParams } from 'react-router-dom';
+import { motion } from 'framer-motion';
+import { Calendar, IndianRupee, MapPin, Sparkles, Star } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import MapView from '../components/MapView';
+import MapView, { MapLegend } from '../components/MapView';
 import Photo from '../components/Photo';
 import PlaceGrid from '../components/PlaceGrid';
 import Weather from '../components/Weather';
-import { LoadError, Loading } from '../components/ui';
+import { LoadError, PageLoader } from '../components/ui';
 import { formatInr } from '../lib/format';
 import { useFetch, useTitle } from '../lib/hooks';
 import NotFound from './NotFound';
@@ -16,34 +18,52 @@ export default function Destination() {
   const d = data?.destination;
   useTitle(d?.name);
 
-  if (loading) return <div className="page"><Loading rows={2} className="h-64" /></div>;
+  if (loading) return <PageLoader />;
   if (error?.status === 404) return <NotFound />;
-  if (error) return <div className="page"><LoadError error={error} onRetry={reload} /></div>;
+  if (error) return <div className="container-page py-16"><LoadError error={error} onRetry={reload} /></div>;
+  const groups = [
+    ['Popular Attractions', d.places.filter((p) => p.type === 'POPULAR')],
+    ['Hidden Gems', d.places.filter((p) => p.type === 'HIDDEN_GEM')],
+  ];
   return (
     <>
-      <Photo eager src={d.heroImageUrl} credit={d.imageCredit} sourceUrl={d.imageSourceUrl} name={d.name} className="h-56 sm:h-80 lg:h-96" />
-      <div className="page space-y-12">
-        <div className="grid gap-6 md:grid-cols-[1fr_auto] md:gap-12">
-          <div>
-            <h1 className="text-5xl font-extrabold">{d.name}</h1>
-            {d.state && d.state !== d.name && <p className="mt-1 text-muted">{d.state}</p>}
-            <p className="mt-4 max-w-prose text-xl">{d.description}</p>
-            <Link to={`/planner?destination=${encodeURIComponent(d.name)}`} className="btn btn-primary mt-6">{t('Plan a trip to {{name}}', { name: d.name })}</Link>
-          </div>
-          <dl className="panel h-fit space-y-4 p-5 md:w-72">
-            {d.bestSeason && <div><dt className="text-muted">{t('Best time to go')}</dt><dd className="font-semibold">{d.bestSeason}</dd></div>}
-            {d.avgDailyBudgetInr && <div><dt className="text-muted">{t('Typical cost per person')}</dt><dd className="font-semibold">{t('About {{amount}} a day', { amount: formatInr(d.avgDailyBudgetInr) })}</dd></div>}
-          </dl>
+      <section className="relative h-[46vh] min-h-[320px] overflow-hidden">
+        <Photo eager src={d.heroImageUrl} credit={d.imageCredit} sourceUrl={d.imageSourceUrl} name={d.name} className="absolute inset-0" />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/30 to-transparent" />
+        <div className="container-page relative flex h-full flex-col justify-end pb-10 text-white">
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+            <p className="mb-2 flex items-center gap-1.5 text-sm text-white/80"><MapPin aria-hidden className="h-4 w-4" /> {[d.state !== d.name && d.state, t('India')].filter(Boolean).join(', ')}</p>
+            <h1 className="font-display text-4xl font-bold sm:text-5xl">{d.name}</h1>
+            <div className="mt-4 flex flex-wrap gap-x-4 gap-y-2 text-sm text-white/90">
+              {d.bestSeason && <span className="flex items-center gap-1.5"><Calendar aria-hidden className="h-4 w-4" /> {t('Best: {{season}}', { season: d.bestSeason })}</span>}
+              {d.avgDailyBudgetInr && <span className="flex items-center gap-1.5"><IndianRupee aria-hidden className="h-4 w-4" /> {t('~{{amount}}/day', { amount: formatInr(d.avgDailyBudgetInr) })}</span>}
+              <span className="flex items-center gap-1.5"><Star aria-hidden className="h-4 w-4" /> {t('{{n}} places curated', { n: d.places.length })}</span>
+            </div>
+          </motion.div>
         </div>
-        <section>
-          <h2 className="mb-4">{t('Weather this week')}</h2>
+      </section>
+
+      <div className="container-page grid grid-cols-1 gap-8 py-12 lg:grid-cols-3">
+        <div className="space-y-10 lg:col-span-2">
+          <div>
+            <p className="leading-relaxed text-slate-600">{d.description}</p>
+            <Link to={`/planner?destination=${encodeURIComponent(d.name)}`} className="btn-sunset mt-6"><Sparkles aria-hidden className="h-4 w-4" /> {t('Plan a trip to {{name}}', { name: d.name })}</Link>
+          </div>
+          {groups.map(([title, places]) => places.length > 0 && (
+            <section key={title}>
+              <h2 className="mb-4 font-display text-xl font-bold">{t(title)}</h2>
+              <PlaceGrid places={places} columns={2} destinationId={d.id} />
+            </section>
+          ))}
+        </div>
+        <div className="space-y-6">
           <Weather slug={slug} />
-        </section>
-        <section>
-          <h2 className="mb-4">{t('Where to go')}</h2>
-          <MapView points={d.places.map((p, i) => ({ ...p, type: p.type.toLowerCase(), label: String(i + 1) }))} className="mb-6 h-80 sm:h-[26rem]" />
-          <PlaceGrid places={d.places} numbered destinationId={d.id} />
-        </section>
+          <section>
+            <h2 className="mb-3 font-semibold">{t('Map')}</h2>
+            <MapView points={d.places.map((p) => ({ ...p, type: p.type.toLowerCase() }))} className="mb-3 h-[420px]" />
+            <MapLegend />
+          </section>
+        </div>
       </div>
     </>
   );

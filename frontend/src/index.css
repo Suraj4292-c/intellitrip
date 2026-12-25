@@ -2,87 +2,114 @@
 @tailwind components;
 @tailwind utilities;
 
-@layer base {
-  html {
-    -webkit-text-size-adjust: 100%;
-  }
-  body {
-    @apply bg-paper font-sans text-[17px] leading-relaxed text-ink antialiased;
-  }
-  h1,
-  h2,
-  h3 {
-    @apply font-bold leading-tight;
-    text-wrap: balance;
-  }
-  h1,
-  h2 {
-    font-stretch: 112%;
-    letter-spacing: -0.01em;
-  }
-  h1 {
-    @apply text-3xl sm:text-4xl;
-  }
-  h2 {
-    @apply text-2xl;
-  }
-  h3 {
-    @apply text-lg;
-  }
-  :focus-visible {
-    @apply outline outline-[3px] outline-offset-2 outline-highway;
-  }
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  @apply bg-slate-50 font-sans text-slate-900 antialiased;
+}
+
+:focus-visible {
+  @apply outline outline-2 outline-offset-2 outline-brand-500;
+}
+
+::selection {
+  @apply bg-brand-200 text-brand-900;
+}
+
+.glass {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.glass-dark {
+  background: rgba(3, 46, 77, 0.55);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
 }
 
 @layer components {
-  .page {
-    @apply mx-auto w-full max-w-page px-4 py-8 sm:px-6 sm:py-10;
+  .container-page {
+    @apply mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8;
   }
+
   .btn {
-    @apply inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md px-5 font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition-all duration-200 disabled:opacity-50 disabled:cursor-not-allowed;
   }
   .btn-primary {
-    @apply bg-board text-white hover:bg-board-dark;
+    @apply btn bg-brand-600 text-white shadow-glow hover:bg-brand-700 active:scale-[0.98];
   }
-  .btn-plain {
-    @apply border border-ink/30 bg-white text-ink hover:border-ink;
+  .btn-secondary {
+    @apply btn bg-white text-brand-700 border border-brand-200 hover:bg-brand-50 active:scale-[0.98];
   }
   .btn-danger {
-    @apply bg-danger text-white hover:bg-[#8c1d17];
+    @apply btn bg-rose-600 text-white hover:bg-rose-700 active:scale-[0.98];
   }
-  .btn-icon {
-    @apply inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:bg-ink/5 hover:text-ink;
+  .btn-ghost {
+    @apply btn bg-transparent text-slate-700 hover:bg-slate-100 active:scale-[0.98];
   }
+  .btn-sunset {
+    @apply btn bg-gradient-to-r from-sunset-500 to-sunset-600 text-white shadow-glow hover:brightness-105 active:scale-[0.98];
+  }
+
+  .card {
+    @apply rounded-2xl bg-white shadow-card border border-slate-100;
+  }
+
   .input {
-    @apply min-h-[48px] w-full rounded-md border border-ink/40 bg-white px-3 py-2 text-ink placeholder:text-muted focus:border-board aria-[invalid=true]:border-danger;
+    @apply w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-base text-slate-900 sm:text-sm placeholder:text-slate-400 aria-[invalid=true]:border-rose-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100 transition;
   }
-  .chip {
-    @apply inline-flex min-h-[44px] cursor-pointer items-center gap-2 rounded-md border border-ink/30 bg-white px-4 transition-colors hover:border-ink;
+
+  .label {
+    @apply mb-1.5 block text-sm font-medium text-slate-700;
   }
-  .chip-on {
-    @apply border-board bg-board text-white hover:border-board;
+
+  .skeleton {
+    @apply animate-pulse rounded-lg bg-slate-200/80;
   }
-  .panel {
-    @apply rounded-lg border border-line bg-white;
+
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold;
   }
+  .badge-popular {
+    @apply badge bg-brand-100 text-brand-700;
+  }
+  .badge-hidden {
+    @apply badge bg-sunset-500/10 text-sunset-600;
+  }
+  .badge-note {
+    @apply badge bg-amber-100 text-amber-800;
+  }
+
+  .icon-btn {
+    @apply inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-slate-400 transition hover:bg-slate-100 hover:text-slate-700;
+  }
+
+  .pill {
+    @apply cursor-pointer rounded-full bg-slate-100 px-3.5 py-1.5 text-xs font-medium text-slate-600 transition hover:bg-slate-200;
+  }
+  .pill-on {
+    @apply bg-brand-600 text-white hover:bg-brand-600;
+  }
+
   .link {
-    @apply font-semibold text-board underline decoration-board/40 underline-offset-4 hover:decoration-board;
+    @apply font-medium text-brand-600 hover:underline;
   }
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  @apply bg-slate-300 rounded-full;
 }
 
 .leaflet-container {
   font: inherit;
   z-index: 0;
-}
-
-@keyframes road {
-  to {
-    transform: translateX(-80px);
-  }
-}
-.road-dashes {
-  background: repeating-linear-gradient(90deg, #fff 0 44px, transparent 44px 80px);
-  animation: road 0.9s linear infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -92,6 +119,5 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
   }
 }

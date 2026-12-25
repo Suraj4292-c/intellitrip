@@ -1,7 +1,7 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, Outlet, Route, Routes, useLocation } from 'react-router-dom';
 import Layout from './components/Layout';
-import { Loading } from './components/ui';
+import { PageLoader } from './components/ui';
 import { useAuth } from './lib/auth';
 
 const Landing = lazy(() => import('./pages/Landing'));
@@ -15,6 +15,7 @@ const Planner = lazy(() => import('./pages/Planner'));
 const Trips = lazy(() => import('./pages/Trips'));
 const Trip = lazy(() => import('./pages/trip/Trip'));
 const Bookings = lazy(() => import('./pages/Bookings'));
+const BookingSearch = lazy(() => import('./pages/BookingSearch'));
 const Emergency = lazy(() => import('./pages/Emergency'));
 const Saved = lazy(() => import('./pages/Saved'));
 const Profile = lazy(() => import('./pages/Profile'));
@@ -23,12 +24,10 @@ const Privacy = lazy(() => import('./pages/Privacy'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const Admin = lazy(() => import('./pages/admin/Admin'));
 
-const PageLoading = () => <div className="page"><Loading /></div>;
-
 function Private({ admin = false }) {
   const { user, loading } = useAuth();
   const location = useLocation();
-  if (loading) return <PageLoading />;
+  if (loading) return <PageLoader />;
   if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   if (admin && user.role !== 'ADMIN') return <NotFound />;
   return <Outlet />;
@@ -36,7 +35,7 @@ function Private({ admin = false }) {
 
 export default function App() {
   return (
-    <Suspense fallback={<PageLoading />}>
+    <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<Landing />} />
@@ -54,6 +53,7 @@ export default function App() {
             <Route path="/trips" element={<Trips />} />
             <Route path="/trips/:id" element={<Trip />} />
             <Route path="/bookings" element={<Bookings />} />
+            <Route path="/bookings/search" element={<BookingSearch />} />
             <Route path="/saved" element={<Saved />} />
             <Route path="/profile" element={<Profile />} />
           </Route>

@@ -129,21 +129,21 @@ export default function Guides() {
       {!destination && !detail.error && <Loading />}
       {destination && (
         <>
-          <div className="panel flex flex-wrap items-center justify-between gap-4 p-5">
-            <div className="max-w-prose"><h2>{destination.name}</h2><p>{destination.description}</p></div>
+          <div className="card flex flex-wrap items-center justify-between gap-4 p-5">
+            <div className="max-w-prose"><h2 className="font-semibold">{destination.name}</h2><p className="mt-1 text-sm text-slate-500">{destination.description}</p></div>
             <div className={row}>
-              <Button variant="plain" onClick={() => setDialog({ form: 'destination', item: destination })}>Edit</Button>
-              <Button variant="plain" onClick={() => setDialog({ kind: 'destination', item: destination })}>Delete</Button>
+              <Button variant="secondary" className="!px-4 !py-2 text-xs" onClick={() => setDialog({ form: 'destination', item: destination })}>Edit</Button>
+              <Button variant="secondary" className="!px-4 !py-2 text-xs" onClick={() => setDialog({ kind: 'destination', item: destination })}>Delete</Button>
               <Button onClick={() => setDialog({ form: 'place' })}>Add a place</Button>
             </div>
           </div>
-          <ul className="panel divide-y divide-line">
+          <ul className="card divide-y divide-slate-100">
             {destination.places.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-                <div><p className="font-semibold">{p.name}</p><p className="text-base text-muted">{p.type === 'HIDDEN_GEM' ? 'Hidden gem' : 'Popular'}{!p.imageUrl && ', no photo'}</p></div>
+                <div><p className="font-semibold">{p.name}</p><p className="text-xs text-slate-500">{p.type === 'HIDDEN_GEM' ? 'Hidden gem' : 'Popular'}{!p.imageUrl && ', no photo'}</p></div>
                 <div className={row}>
-                  <Button variant="plain" aria-label={`Edit ${p.name}`} onClick={() => setDialog({ form: 'place', item: p })}>Edit</Button>
-                  <Button variant="plain" aria-label={`Delete ${p.name}`} onClick={() => setDialog({ kind: 'place', item: p })}>Delete</Button>
+                  <Button variant="secondary" className="!px-4 !py-2 text-xs" aria-label={`Edit ${p.name}`} onClick={() => setDialog({ form: 'place', item: p })}>Edit</Button>
+                  <Button variant="secondary" className="!px-4 !py-2 text-xs" aria-label={`Delete ${p.name}`} onClick={() => setDialog({ kind: 'place', item: p })}>Delete</Button>
                 </div>
               </li>
             ))}

@@ -26,7 +26,7 @@ export async function buyPremium(user) {
       name: 'IntelliTrip',
       description: 'Premium',
       prefill: { name: user.fullName, email: user.email, contact: user.mobile || '' },
-      theme: { color: '#0f6b47' },
+      theme: { color: '#0081d1' },
       handler: resolve,
       modal: { ondismiss: () => resolve(null) },
     }).open();

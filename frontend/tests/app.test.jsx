@@ -28,13 +28,13 @@ test('private pages ask visitors to log in, then return to where they were going
   fireEvent.change(await screen.findByLabelText('Email or mobile number'), { target: { value: 'a@example.com' } });
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'Passw0rd1' } });
   fireEvent.click(screen.getByRole('main').querySelector('button[type=submit]'));
-  expect(await screen.findByLabelText('Where to?')).toHaveValue('Hampi');
+  expect(await screen.findByLabelText('Destination')).toHaveValue('Hampi');
 });
 
 test('a failed login says why', async () => {
   serve({ '/auth/login': [401, { message: 'That email or mobile number and password do not match.' }] });
   open('/login');
-  fireEvent.click((await screen.findByRole('main')).querySelector('button[type=submit]') || (await screen.findAllByRole('button', { name: 'Log in' }))[0]);
+  fireEvent.click((await screen.findByRole('main')).querySelector('button[type=submit]') || (await screen.findAllByRole('button', { name: 'Log In' }))[0]);
   expect(await screen.findByRole('alert')).toHaveTextContent('do not match');
 });
 
@@ -43,11 +43,11 @@ test('the planner stops Free accounts at 7 days and lets Premium go on', async (
   localStorage.setItem('intellitrip_token', 't');
   serve({ '/auth/me': [200, { user: user(FREE) }] });
   const { unmount } = open(path);
-  expect(await screen.findByRole('button', { name: 'Plan my trip' })).toBeDisabled();
+  expect(await screen.findByRole('button', { name: 'Generate My Trip' })).toBeDisabled();
   unmount();
   serve({ '/auth/me': [200, { user: user(PREMIUM) }] });
   open(path);
-  expect(await screen.findByRole('button', { name: 'Plan my trip' })).toBeEnabled();
+  expect(await screen.findByRole('button', { name: 'Generate My Trip' })).toBeEnabled();
   expect(screen.getByText(/You have Premium/)).toBeInTheDocument();
 });
 
@@ -55,13 +55,14 @@ test('the admin area is hidden from travellers', async () => {
   localStorage.setItem('intellitrip_token', 't');
   serve({ '/auth/me': [200, { user: user(FREE) }] });
   open('/admin');
-  expect(await screen.findByText('This road goes nowhere')).toBeInTheDocument();
+  expect(await screen.findByText('Looks like you\'re off the map')).toBeInTheDocument();
 });
 
 test('the interface changes language', async () => {
   serve({});
   open('/emergency');
-  fireEvent.change(await screen.findByLabelText('Language'), { target: { value: 'mr' } });
-  expect(await screen.findByRole('heading', { name: 'आपत्कालीन मदत' })).toBeInTheDocument();
+  fireEvent.click(await screen.findByLabelText('Language'));
+  fireEvent.click(await screen.findByRole('button', { name: 'मराठी' }));
+  expect(await screen.findByRole('heading', { name: 'आपत्काल आणि सुरक्षा' })).toBeInTheDocument();
   expect(document.documentElement.lang).toBe('mr');
 });

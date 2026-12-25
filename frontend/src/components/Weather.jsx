@@ -1,4 +1,4 @@
-import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Sun } from 'lucide-react';
+import { Cloud, CloudFog, CloudLightning, CloudRain, CloudSnow, CloudSun, Droplets, Sun } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useFetch } from '../lib/hooks';
 import { formatDate } from '../lib/format';
@@ -13,28 +13,34 @@ const ICONS = [
   [/clear/i, Sun],
 ];
 
-export function WeatherIcon({ condition, className }) {
+function WeatherIcon({ condition, className }) {
   const Icon = (ICONS.find(([pattern]) => pattern.test(condition)) || ICONS.at(-1))[1];
   return <Icon aria-hidden className={className} />;
 }
 
-/** The next seven days for a destination. */
+const TINTS = [[/rain|drizzle|thunder/i, 'text-sky-500'], [/partly|clear/i, 'text-amber-400']];
+const tint = (condition) => TINTS.find(([pattern]) => pattern.test(condition))?.[1] || 'text-slate-400';
+
+/** The next five days for a destination. */
 export default function Weather({ slug }) {
   const { t } = useTranslation();
   const { data, error, loading } = useFetch(`/weather/destination/${slug}`);
-  if (loading) return <div className="h-36 animate-pulse rounded-lg bg-ink/10" />;
-  if (error) return <p className="text-muted">{t(error.message)}</p>;
+  if (loading) return <div className="skeleton h-32 w-full" />;
   return (
-    <ul className="panel flex divide-x divide-line overflow-x-auto">
-      {data.forecast.slice(0, 7).map((day) => (
-        <li key={day.date} className="min-w-[6.5rem] flex-1 px-3 py-4 text-center">
-          <p className="font-semibold">{formatDate(day.date, { weekday: 'short', day: 'numeric' })}</p>
-          <WeatherIcon condition={day.condition} className="mx-auto my-2 h-7 w-7 text-board" />
-          <p className="text-base leading-snug">{t(day.condition)}</p>
-          <p className="font-semibold tabular-nums">{day.maxC}° <span className="font-normal text-muted">{day.minC}°</span></p>
-          {day.rainChance >= 20 && <p className="text-base text-muted">{t('{{n}}% rain', { n: day.rainChance })}</p>}
-        </li>
-      ))}
-    </ul>
+    <section className="card p-5">
+      <h2 className="mb-3 flex items-center gap-2 font-semibold"><CloudSun aria-hidden className="h-4 w-4 text-brand-600" /> {t('5-Day Forecast')}</h2>
+      {error && <p className="text-sm text-slate-500">{t(error.message)}</p>}
+      <ul className="grid grid-cols-5 gap-2">
+        {data?.forecast.slice(0, 5).map((day) => (
+          <li key={day.date} title={t(day.condition)} className="flex flex-col items-center rounded-xl bg-slate-50 px-1 py-2.5 text-center">
+            <p className="mb-1 text-[11px] font-medium text-slate-500">{formatDate(day.date, { weekday: 'short' })}</p>
+            <WeatherIcon condition={day.condition} className={`h-6 w-6 ${tint(day.condition)}`} />
+            <span className="sr-only">{t(day.condition)}</span>
+            <p className="mt-1 text-sm font-semibold text-slate-800">{day.maxC}°C</p>
+            <p className="flex items-center gap-0.5 text-[11px] text-slate-500"><Droplets aria-hidden className="h-2.5 w-2.5" /><span className="sr-only">{t('Chance of rain')}</span>{day.rainChance}%</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }

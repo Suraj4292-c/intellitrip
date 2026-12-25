@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BedDouble, Car, Plane, Ticket, TrainFront, Trash2 } from 'lucide-react';
+import { BedDouble, Car, Plane, Plus, Ticket, TrainFront, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { formatDateRange, formatInr } from '../lib/format';
@@ -51,11 +51,12 @@ function AddBooking({ tripId, onAdded, onClose }) {
   );
 }
 
-/** Saved bookings, for one trip or for all of them. */
-export default function BookingList({ tripId }) {
+const STATUS = { CONFIRMED: ['Confirmed', 'bg-emerald-100 text-emerald-700'], CANCELLED: ['Cancelled', 'bg-slate-100 text-slate-600'] };
+
+/** Saved bookings, for one trip or for all of them. `adding` is owned by the page that shows the button. */
+export default function BookingList({ tripId, adding, setAdding }) {
   const { t } = useTranslation();
   const toast = useToast();
-  const [adding, setAdding] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const { data, error, loading, reload } = useFetch('/bookings', { tripId });
   const remove = useAction(async () => {
@@ -72,39 +73,44 @@ export default function BookingList({ tripId }) {
     }
   };
 
-  const addButton = <Button onClick={() => setAdding(true)}>{t('Save a booking')}</Button>;
   return (
     <section>
       {loading && <Loading />}
       {error && <LoadError error={error} onRetry={reload} />}
-      {data?.items.length === 0 && <Empty title={t('No bookings saved')} action={addButton}>{t('After you book a ticket or a stay, save its number here so it is easy to find on the way.')}</Empty>}
-      {data?.items.length > 0 && (
-        <>
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h2>{t('Saved bookings')}</h2>{addButton}</div>
-          <ul className="space-y-3">
-            {data.items.map((b) => {
-              const [kind, Icon] = KINDS[b.category];
-              const cancelled = b.status === 'CANCELLED';
-              return (
-                <li key={b.id} className="panel flex flex-col gap-3 p-4 sm:flex-row sm:items-center">
-                  <Icon aria-hidden className="h-7 w-7 shrink-0 text-board" />
-                  <div className="min-w-0 flex-1">
-                    <h3 className={cancelled ? 'text-muted line-through' : ''}>{b.title}</h3>
-                    <p className="text-base text-muted">{[t(kind), b.provider, b.startDate && formatDateRange(b.startDate, b.endDate), !tripId && b.trip?.title].filter(Boolean).join(', ')}</p>
-                    {b.reference && <p className="text-base">{t('Number')}: <strong className="select-all">{b.reference}</strong></p>}
-                    {cancelled && <p className="text-base font-semibold text-danger">{t('Cancelled')}</p>}
-                  </div>
-                  {b.amountInr != null && <p className="text-lg font-bold tabular-nums">{formatInr(b.amountInr)}</p>}
-                  <div className="flex gap-2">
-                    <Button variant="plain" className="px-3" onClick={() => setStatus(b, cancelled ? 'CONFIRMED' : 'CANCELLED')}>{cancelled ? t('Undo cancel') : t('Mark cancelled')}</Button>
-                    <button type="button" className="btn-icon" aria-label={t('Delete {{name}}', { name: b.title })} onClick={() => setDeleting(b)}><Trash2 aria-hidden className="h-5 w-5" /></button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </>
+      {data?.items.length === 0 && (
+        <Empty icon={Ticket} title={t('No bookings yet')} action={<Button onClick={() => setAdding(true)}><Plus aria-hidden className="h-4 w-4" /> {t('Save a booking')}</Button>}>
+          {t('After you book a ticket or a stay, save its number here so it is easy to find on the way.')}
+        </Empty>
       )}
+      <ul className="space-y-4">
+        {data?.items.map((b) => {
+          const [kind, Icon] = KINDS[b.category];
+          const cancelled = b.status === 'CANCELLED';
+          const [status, colours] = STATUS[b.status] || STATUS.CONFIRMED;
+          return (
+            <li key={b.id} className="card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-4">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-600"><Icon aria-hidden className="h-5 w-5" /></span>
+                <div className="min-w-0">
+                  <h3 className="font-medium">{b.title}</h3>
+                  <p className="text-xs text-slate-500">{[t(kind), b.provider, b.startDate && formatDateRange(b.startDate, b.endDate), !tripId && b.trip?.title].filter(Boolean).join(' · ')}</p>
+                  {b.reference && <p className="mt-0.5 text-xs text-slate-500">{t('Number')}: <strong className="select-all font-semibold text-slate-800">{b.reference}</strong></p>}
+                </div>
+              </div>
+              <div className="flex items-center justify-between gap-4">
+                <div className="sm:text-right">
+                  {b.amountInr != null && <p className="font-display font-bold">{formatInr(b.amountInr)}</p>}
+                  <span className={`badge mt-1 ${colours}`}>{t(status)}</span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button type="button" className="px-2 py-2 text-xs font-medium text-brand-600 hover:underline" onClick={() => setStatus(b, cancelled ? 'CONFIRMED' : 'CANCELLED')}>{cancelled ? t('Undo cancel') : t('Mark cancelled')}</button>
+                  <button type="button" className="icon-btn hover:text-rose-500" aria-label={t('Delete {{name}}', { name: b.title })} onClick={() => setDeleting(b)}><Trash2 aria-hidden className="h-4 w-4" /></button>
+                </div>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
       {adding && <AddBooking tripId={tripId} onAdded={reload} onClose={() => setAdding(false)} />}
       {deleting && (
         <ConfirmDialog title={t('Delete this booking?')} confirmLabel={t('Delete booking')} busy={remove.busy} error={remove.error} onConfirm={() => remove.run()} onClose={() => setDeleting(null)}>

@@ -12,11 +12,11 @@ const SECTIONS = [
 
 export default function Privacy() {
   const { t } = useTranslation();
-  useTitle(t('Privacy'));
+  useTitle(t('Privacy Policy'));
   return (
-    <div className="page max-w-3xl space-y-7">
-      <h1>{t('Privacy')}</h1>
-      {SECTIONS.map(([title, text]) => <section key={title}><h2>{t(title)}</h2><p className="mt-1">{t(text)}</p></section>)}
+    <div className="container-page max-w-3xl space-y-7 py-12">
+      <h1 className="font-display text-3xl font-bold">{t('Privacy Policy')}</h1>
+      {SECTIONS.map(([title, text]) => <section key={title}><h2 className="font-semibold">{t(title)}</h2><p className="mt-1 leading-relaxed text-slate-600">{t(text)}</p></section>)}
     </div>
   );
 }

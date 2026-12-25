@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { KeyRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import AuthPage from '../components/AuthPage';
 import PasswordInput from '../components/PasswordInput';
@@ -31,9 +32,9 @@ export default function ForgotPassword() {
 
   return (
     <AuthPage
+      icon={KeyRound}
       title={t('Reset your password')}
       intro={sent ? t('If an account uses {{email}}, a 6-digit code is on its way.', { email: values.email }) : t('We will email you a code to set a new password.')}
-      footer={<Link to="/login" className="link">{t('Back to log in')}</Link>}
     >
       <form noValidate className="space-y-4" onSubmit={(e) => { e.preventDefault(); current.run(); }}>
         {sent ? (
@@ -52,7 +53,8 @@ export default function ForgotPassword() {
         )}
         <FormError error={current.error} shown={['email', 'code', 'password']} />
         <Button type="submit" busy={current.busy} className="w-full">{sent ? t('Change password') : t('Send code')}</Button>
-        {sent && <Button variant="plain" className="w-full" onClick={() => setSent(false)}>{t('Use another email')}</Button>}
+        {sent && <Button variant="ghost" className="w-full" onClick={() => setSent(false)}>{t('Use another email')}</Button>}
+        <p className="text-center text-sm"><Link to="/login" className="link">{t('Back to log in')}</Link></p>
       </form>
     </AuthPage>
   );

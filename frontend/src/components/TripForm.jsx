@@ -29,15 +29,15 @@ export default function TripForm({ destinationId, onCreated }) {
         <Field label={t('End date')} error={create.fields.endDate}>
           <input type="date" min={values.startDate} {...bind('endDate')} />
         </Field>
-        <Field label={t('Travellers')} error={create.fields.travelers}>
+        <Field label={t('Travelers')} error={create.fields.travelers}>
           <input type="number" min="1" max="30" inputMode="numeric" {...bind('travelers')} />
         </Field>
-        <Field label={t('Budget in ₹')} optional error={create.fields.budgetInr}>
+        <Field label={t('Total budget (₹)')} optional error={create.fields.budgetInr}>
           <input type="number" min="0" inputMode="numeric" {...bind('budgetInr')} />
         </Field>
       </div>
       <FormError error={create.error} shown={['title', 'startDate', 'endDate', 'travelers', 'budgetInr']} />
-      <Button type="submit" busy={create.busy}>{t('Create trip')}</Button>
+      <Button type="submit" busy={create.busy} className="w-full">{t('Create trip')}</Button>
     </form>
   );
 }

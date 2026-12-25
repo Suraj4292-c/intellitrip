@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Plus } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../lib/api';
 import { addDays, dayCount, formatDate, localDay, toDay } from '../lib/format';
@@ -26,12 +27,12 @@ export default function AddToTrip({ place, destinationId, onClose }) {
 
   const newTrip = creating || (data && !trips.length);
   return (
-    <Dialog title={t('Add {{name}} to a trip', { name: place.name })} onClose={onClose}>
+    <Dialog eyebrow={t('Add to trip')} title={place.name} onClose={onClose}>
       {loading && <Loading rows={1} />}
       {error && <LoadError error={error} onRetry={reload} />}
       {newTrip && (
         <>
-          <p className="mb-4 text-muted">{t('Make a trip first. The place goes on day 1.')}</p>
+          <p className="mb-4 text-sm text-slate-500">{t('Make a trip first. The place goes on day 1.')}</p>
           <TripForm destinationId={destinationId} onCreated={(created) => add.run(created.id, 1)} />
           <div className="mt-3 empty:hidden"><FormError error={add.error} /></div>
         </>
@@ -52,8 +53,8 @@ export default function AddToTrip({ place, destinationId, onClose }) {
           </Field>
           <FormError error={add.error} />
           <div className="flex flex-wrap justify-between gap-3">
-            <Button variant="plain" onClick={() => setCreating(true)}>{t('New trip')}</Button>
-            <Button type="submit" busy={add.busy}>{t('Add to trip')}</Button>
+            <Button variant="ghost" className="border border-dashed border-slate-200" onClick={() => setCreating(true)}><Plus aria-hidden className="h-4 w-4" /> {t('New trip')}</Button>
+            <Button type="submit" busy={add.busy}>{t('Add to Trip')}</Button>
           </div>
         </form>
       )}

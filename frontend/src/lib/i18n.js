@@ -11,11 +11,12 @@ export const LANGUAGES = [
 ];
 
 // The English sentence is the key, so anything without a translation still reads properly.
+// English needs one entry: i18next does not treat a language with no texts as available.
 i18n
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
-    resources: { en: { translation: {} }, hi: { translation: hi }, mr: { translation: mr } },
+    resources: { en: { translation: { IntelliTrip: 'IntelliTrip' } }, hi: { translation: hi }, mr: { translation: mr } },
     fallbackLng: 'en',
     supportedLngs: LANGUAGES.map((l) => l.code),
     load: 'languageOnly',

@@ -61,7 +61,7 @@ export function useValues(initial) {
 
 export function useTitle(title) {
   useEffect(() => {
-    document.title = title ? `${title} | IntelliTrip` : 'IntelliTrip: plan less, travel more';
+    document.title = title ? `${title} | IntelliTrip` : 'IntelliTrip - Plan Less. Travel More.';
   }, [title]);
 }
 

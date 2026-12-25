@@ -26,3 +26,5 @@ export function localDay(offset = 0) {
 export const addDays = (day, count) => toDay(new Date(day).getTime() + count * 86400000);
 
 export const dayCount = (start, end) => Math.round((new Date(toDay(end)) - new Date(toDay(start))) / 86400000) + 1;
+
+export const initials = (name) => name.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
