@@ -1,8 +1,9 @@
-/** Gathers the facts a plan is built on: our guides, the live forecast and the drive. */
+/** Gathers the facts a plan is built on: retrieved places and travel guide passages, the live forecast and the drive. */
 const prisma = require('../utils/prisma');
 const logger = require('../utils/logger');
 const weather = require('../integrations/weather');
 const geo = require('../integrations/geo');
+const { retrieve } = require('../rag/retriever');
 
 async function findDestination(query) {
   const name = query.split(',')[0].trim();
@@ -22,7 +23,22 @@ async function forecastFor(coords, dates) {
   }
 }
 
-async function buildContext({ destinationQuery, startLocation, dates }) {
+const toPlace = (p) => ({
+  id: p.id,
+  name: p.name,
+  description: p.description,
+  type: p.type === 'HIDDEN_GEM' ? 'hidden_gem' : 'popular',
+  latitude: p.latitude,
+  longitude: p.longitude,
+  avgCostInr: p.avgCostInr,
+  categories: p.categories.map((c) => c.category.slug),
+});
+
+/**
+ * `question` is what the traveller wants, in words, and decides what is retrieved.
+ * `places` holds every place of our guide; `relevantPlaces` the retrieved ones, best first.
+ */
+async function buildContext({ destinationQuery, startLocation, dates, question }) {
   const destination = await findDestination(destinationQuery);
   const [located, start] = await Promise.all([
     destination ? null : geo.geocode(destinationQuery),
@@ -30,7 +46,15 @@ async function buildContext({ destinationQuery, startLocation, dates }) {
   ]);
   const found = destination || located;
   const coords = found && { latitude: found.latitude, longitude: found.longitude };
-  const [forecast, drive] = await Promise.all([forecastFor(coords, dates), coords && start ? geo.getDrive(start, coords) : null]);
+  const name = destination?.name || destinationQuery.split(',')[0].trim();
+  const places = (destination?.places || []).map(toPlace);
+  const [forecast, drive, retrieved] = await Promise.all([
+    forecastFor(coords, dates),
+    coords && start ? geo.getDrive(start, coords) : null,
+    retrieve({ area: destination?.slug || name.toLowerCase().replace(/\s+/g, '-'), name, coords, places, question, dayCount: dates.length }),
+  ]);
+  const byId = new Map(places.map((p) => [p.id, p]));
+  const relevantPlaces = retrieved.placeIds.map((id) => byId.get(id)).filter(Boolean);
 
   return {
     destination,
@@ -42,20 +66,22 @@ async function buildContext({ destinationQuery, startLocation, dates }) {
     bestSeason: destination?.bestSeason || null,
     drive,
     forecast,
-    places: (destination?.places || []).map((p) => ({
-      id: p.id,
-      name: p.name,
-      description: p.description,
-      type: p.type === 'HIDDEN_GEM' ? 'hidden_gem' : 'popular',
-      latitude: p.latitude,
-      longitude: p.longitude,
-      avgCostInr: p.avgCostInr,
-      categories: p.categories.map((c) => c.category.slug),
-    })),
+    places,
+    relevantPlaces: relevantPlaces.length ? relevantPlaces : places,
+    passages: retrieved.passages,
   };
 }
 
 /** The part of the context worth sending to the model. */
-const forPrompt = ({ destination, start, ...rest }) => ({ ...rest, startingFrom: start?.name || null });
+const forPrompt = ({ destination, start, places, relevantPlaces, passages, ...rest }) => ({
+  ...rest,
+  startingFrom: start?.name || null,
+  places: relevantPlaces,
+  passages: passages.map((p) => ({ from: p.title, text: p.content })),
+});
 
-module.exports = { buildContext, forPrompt };
+/** The articles behind the passages, for the trip page. */
+const sourcesOf = ({ passages }) =>
+  [...new Map(passages.map((p) => [p.url, { title: p.title.split(', ')[0], url: p.url }])).values()];
+
+module.exports = { buildContext, forPrompt, sourcesOf };

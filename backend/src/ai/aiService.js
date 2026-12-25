@@ -7,7 +7,7 @@ const plans = require('../services/plans');
 const { addDays, toDateString, daysBetween } = require('../utils/dates');
 const { serializeTrip, tripInclude } = require('../utils/tripSerializer');
 const { ItinerarySchema } = require('./schemas');
-const { buildContext, forPrompt } = require('./context');
+const { buildContext, forPrompt, sourcesOf } = require('./context');
 const { buildGuidePlan } = require('./guidePlanner');
 const prompts = require('./prompts');
 
@@ -73,15 +73,21 @@ async function planTrip(user, request) {
 
   await plans.assertCanUseAi(user);
   const dates = dateRange(startDate, dayCount);
-  const context = await buildContext({ destinationQuery: request.destination, startLocation: request.startLocation, dates });
   const { interests, foodPreferences, budgetStyle, travelStyle } = user.preferences || {};
+  const preferences = { interests, foodPreferences, budgetStyle, travelStyle };
+  const context = await buildContext({
+    destinationQuery: request.destination,
+    startLocation: request.startLocation,
+    dates,
+    question: prompts.searchQuestion({ ...request, dates, preferences }),
+  });
 
   let result = null;
   if (config.ai.isConfigured) {
     result = await askGemini(
       prompts.planPrompt({
         request,
-        preferences: { interests, foodPreferences, budgetStyle, travelStyle },
+        preferences,
         context: forPrompt(context),
         dates,
       }),
@@ -103,6 +109,7 @@ async function planTrip(user, request) {
     data: {
       userId: user.id,
       destinationId: context.destination?.id || null,
+      destinationName: context.destinationName,
       title: result.itinerary.tripTitle,
       summary: result.itinerary.summary,
       startLocation: request.startLocation || null,
@@ -117,6 +124,7 @@ async function planTrip(user, request) {
       aiRawRequest: request.notes || null,
       aiModelUsed: result.model,
       isAiGenerated: Boolean(result.model),
+      sources: result.model ? sourcesOf(context) : [],
       days: { create: toDayRows(result.itinerary, { startDate, places: context.places, forecast: context.forecast }) },
     },
     include: tripInclude,
@@ -132,7 +140,12 @@ async function refineTrip(user, { tripId, instruction, language }) {
 
   const { maxTripDays } = plans.planFor(user);
   const dates = dateRange(trip.startDate, maxTripDays);
-  const context = await buildContext({ destinationQuery: trip.destination?.name || trip.title, dates });
+  const destination = trip.destination?.name || trip.destinationName || trip.title;
+  const context = await buildContext({
+    destinationQuery: destination,
+    dates,
+    question: prompts.searchQuestion({ destination, dates, interests: trip.interests, notes: instruction }),
+  });
   const { tripTitle, summary, estimatedBudget, days } = serializeTrip(trip);
   const result = await askGemini(
     prompts.replanPrompt({ instruction, itinerary: { tripTitle, summary, estimatedBudget, days }, context: forPrompt(context) }),
@@ -152,6 +165,7 @@ async function refineTrip(user, { tripId, instruction, language }) {
       endDate: addDays(trip.startDate, result.itinerary.days.length - 1),
       aiModelUsed: result.model,
       isAiGenerated: true,
+      sources: sourcesOf(context),
       days: {
         deleteMany: {},
         create: toDayRows(result.itinerary, { startDate: trip.startDate, places: context.places, forecast: context.forecast }),

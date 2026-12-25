@@ -4,7 +4,7 @@ const config = require('../config/env');
 const logger = require('../utils/logger');
 
 const BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
-const TOTAL_BUDGET_MS = 90000;
+const TOTAL_BUDGET_MS = 75000; // retrieval comes first, and a request may take 120 seconds in all
 // How long a model may work alone before the next one starts beside it.
 const HEAD_START_MS = 15000;
 

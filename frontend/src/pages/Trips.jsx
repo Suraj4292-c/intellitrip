@@ -28,7 +28,7 @@ function TripCard({ trip, index, onDelete }) {
       <button type="button" onClick={() => onDelete(trip)} aria-label={t('Delete {{name}}', { name: trip.title })} className="icon-btn absolute right-2.5 top-2.5 z-10 hover:text-rose-500"><Trash2 aria-hidden className="h-4 w-4" /></button>
       <span className={`badge mb-3 ${colours}`}>{t(status)}</span>
       <h2 className="mb-1 font-display text-lg font-bold hover:text-brand-700"><Link to={`/trips/${trip.id}`} className="after:absolute after:inset-0 after:rounded-2xl">{trip.title}</Link></h2>
-      <p className="mb-3 flex items-center gap-1.5 text-sm text-slate-500"><MapPin aria-hidden className="h-3.5 w-3.5" /> {trip.destination?.name || t('Custom destination')}</p>
+      <p className="mb-3 flex items-center gap-1.5 text-sm text-slate-500"><MapPin aria-hidden className="h-3.5 w-3.5" /> {trip.destination?.name || trip.destinationName || t('Custom destination')}</p>
       <div className="flex flex-wrap gap-3 text-xs text-slate-500">
         <span className="flex items-center gap-1"><Calendar aria-hidden className="h-3.5 w-3.5" /> {formatDateRange(trip.startDate, trip.endDate)}</span>
         <span className="flex items-center gap-1"><Users aria-hidden className="h-3.5 w-3.5" /> <span className="sr-only">{t('Travelers')}</span>{trip.travelers}</span>

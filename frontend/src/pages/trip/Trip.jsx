@@ -68,7 +68,7 @@ export default function Trip() {
   const { trip } = data;
   const people = trip.travelers === 1 ? t('1 traveler') : t('{{n}} travelers', { n: trip.travelers });
   const gems = itinerary.days.reduce((n, d) => n + d.activities.filter((a) => a.type === 'hidden_gem').length, 0);
-  const search = new URLSearchParams({ tripId: trip.id, destination: trip.destination?.name || '', start: itinerary.startDate, end: itinerary.endDate });
+  const search = new URLSearchParams({ tripId: trip.id, destination: itinerary.destination || '', start: itinerary.startDate, end: itinerary.endDate });
   return (
     <div className="container-page py-12">
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">

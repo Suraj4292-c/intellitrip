@@ -102,7 +102,7 @@ export default function Plan({ itinerary, onChanged, reload }) {
   const features = useFeatures();
   const { state } = useLocation();
   const [active, setActive] = useState(null);
-  const { tripId, days, summary, isAiGenerated } = itinerary;
+  const { tripId, days, summary, isAiGenerated, sources } = itinerary;
   const points = useMemo(() => days.flatMap((d) => d.activities.filter((a) => a.latitude != null)), [days]);
   const revealCount = useReveal(points.length, state?.isNew);
 
@@ -149,6 +149,12 @@ export default function Plan({ itinerary, onChanged, reload }) {
                 ? t('Planned with AI. Check opening hours and prices before you go.')
                 : t('Built from our own guides, not by AI. Check opening hours and prices before you go.')}
             </p>
+            {sources.length > 0 && (
+              <p className="text-xs text-slate-500">
+                {t('Travel guides looked up for this plan:')}{' '}
+                {sources.map((s, i) => <span key={s.url}>{i > 0 && ', '}<a className="link" href={s.url} target="_blank" rel="noreferrer">{s.title}</a></span>)}. Wikivoyage, CC BY-SA 4.0.
+              </p>
+            )}
           </div>
         </div>
       </div>

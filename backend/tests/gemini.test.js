@@ -44,6 +44,6 @@ test('a rejected key stops at the first model', async () => {
 test('it gives up when no model answers in time', async () => {
   axios.post.mockImplementation(never);
   const result = expect(generateJson({})).rejects.toThrow('in time');
-  await jest.advanceTimersByTimeAsync(90000);
+  await jest.advanceTimersByTimeAsync(75000);
   await result;
 });

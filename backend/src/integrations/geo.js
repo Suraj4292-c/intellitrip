@@ -81,4 +81,4 @@ async function findEmergencyServices(origin) {
   return { hospitals: nearest('hospital'), police: nearest('police') };
 }
 
-module.exports = { geocode, getDrive, findEmergencyServices };
+module.exports = { geocode, getDrive, findEmergencyServices, haversineKm };

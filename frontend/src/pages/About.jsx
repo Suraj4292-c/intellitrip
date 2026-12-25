@@ -8,6 +8,7 @@ const SOURCES = [
   ['Weather', 'Open-Meteo', 'https://open-meteo.com/'],
   ['Maps, hospitals and police stations', 'OpenStreetMap', 'https://www.openstreetmap.org/copyright'],
   ['Driving distances', 'OSRM', 'https://project-osrm.org/'],
+  ['Travel guides', 'Wikivoyage', 'https://en.wikivoyage.org/'],
   ['Photos', 'Wikimedia Commons', 'https://commons.wikimedia.org/'],
 ];
 

@@ -203,9 +203,27 @@ model Place {
   categories     PlaceCategoryOnPlace[]
   itineraryItems ItineraryItem[]
   savedBy        SavedPlace[]
+  knowledge      KnowledgeChunk[]
 
   @@index([destinationId])
   @@index([type])
+}
+
+/// One place or one passage of a travel guide, with its embedding. Read and written in src/rag/store.js.
+model KnowledgeChunk {
+  id          String                     @id @default(uuid())
+  area        String // the destination it is about, as a slug
+  kind        String // GUIDE or WIKIVOYAGE
+  title       String
+  content     String
+  url         String?
+  placeId     String?
+  place       Place?                     @relation(fields: [placeId], references: [id], onDelete: Cascade)
+  contentHash String
+  embedding   Unsupported("vector(768)")
+  createdAt   DateTime                   @default(now())
+
+  @@unique([area, contentHash])
 }
 
 model PlaceCategoryOnPlace {
@@ -227,6 +245,7 @@ model Trip {
   user               User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   destinationId      String?
   destination        Destination? @relation(fields: [destinationId], references: [id])
+  destinationName    String? // what the traveller typed, for places without a guide
   title              String
   summary            String?
   startLocation      String?
@@ -241,6 +260,7 @@ model Trip {
   aiRawRequest       String? // original natural-language prompt, if any
   aiModelUsed        String?
   isAiGenerated      Boolean      @default(false)
+  sources            Json? // the articles looked up for the plan: [{ title, url }]
   createdAt          DateTime     @default(now())
   updatedAt          DateTime     @updatedAt
 

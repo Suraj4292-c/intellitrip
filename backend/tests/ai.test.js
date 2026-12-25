@@ -2,9 +2,13 @@ jest.mock('../src/integrations/gemini', () => ({ generateJson: jest.fn() }));
 jest.mock('../src/integrations/weather', () => ({ getForecast: jest.fn() }));
 jest.mock('../src/integrations/geo', () => ({ geocode: jest.fn(), getDrive: jest.fn() }));
 
+jest.mock('../src/integrations/wikivoyage', () => ({ findArticles: jest.fn() }));
+jest.mock('../src/integrations/embeddings', () => require('./helpers/fakeEmbeddings'));
+
 const { generateJson } = require('../src/integrations/gemini');
 const { getForecast } = require('../src/integrations/weather');
 const geo = require('../src/integrations/geo');
+const { findArticles } = require('../src/integrations/wikivoyage');
 const prisma = require('../src/utils/prisma');
 const { createClient, cleanUp } = require('./helpers/testUser');
 
@@ -13,6 +17,15 @@ let place;
 const request = { destination: 'testpur', startDate: '2027-03-10', endDate: '2027-03-11', travelers: 2 };
 const activity = (extra) => ({ name: 'Walk', startTime: '09:00 AM', estimatedCost: 100, type: 'popular', ...extra });
 const aiPlan = (days) => ({ tripTitle: 'Two days in Testpur', summary: 'Short', estimatedBudget: 9000, days });
+
+const ARTICLE = `Farvalley is a high and dry valley with very few roads and long winters.
+
+== See ==
+The old monastery has a prayer hall where monks chant every morning before sunrise.
+
+== Eat ==
+Every restaurant on the main street serves noodle soup and steamed dumplings all day.
+`;
 
 beforeAll(async () => {
   await prisma.destination.deleteMany({ where: { slug: 'testpur' } });
@@ -32,8 +45,10 @@ beforeEach(() => {
     { date: '2027-03-11', condition: 'Rain', minC: 18, maxC: 27 },
   ]);
   geo.geocode.mockReset().mockResolvedValue(null);
+  findArticles.mockReset().mockResolvedValue([]);
 });
 afterAll(async () => {
+  await prisma.knowledgeChunk.deleteMany({ where: { area: { in: ['testpur', 'nowhere', 'farvalley'] } } });
   await prisma.destination.delete({ where: { id: destination.id } });
   await cleanUp();
 });
@@ -114,4 +129,24 @@ test('impossible dates are rejected', async () => {
   const client = await createClient();
   expect((await client.post('/ai/plan', { ...request, endDate: '2027-03-01' })).status).toBe(400);
   expect((await client.post('/ai/plan', { ...request, startDate: '2027-13-45' })).status).toBe(400);
+});
+
+test('a place without a guide is planned from the passages that fit the request, and names its sources', async () => {
+  const client = await createClient();
+  const url = 'https://en.wikivoyage.org/wiki/Farvalley';
+  findArticles.mockResolvedValue([{ title: 'Farvalley', url, text: ARTICLE }]);
+  generateJson.mockResolvedValue({ model: 'm', json: aiPlan([1, 2].map(() => ({ title: 'Day', activities: [activity({ type: 'custom' })] }))) });
+
+  const plan = (notes) => client.post('/ai/plan', { ...request, destination: 'Farvalley', notes });
+  const res = await plan('monastery prayer hall monks');
+  expect(res.status).toBe(201);
+  expect(res.body.data.itinerary).toMatchObject({ destination: 'Farvalley', sources: [{ title: 'Farvalley', url }] });
+  const prompt = () => generateJson.mock.calls.at(-1)[0].userPrompt;
+  const firstPassage = () => JSON.parse(prompt().match(/CONTEXT:\n(.*)/)[1]).passages[0];
+  expect(firstPassage().text).toMatch(/monastery/);
+
+  await plan('noodle soup dumplings restaurant');
+  expect(firstPassage()).toMatchObject({ from: 'Farvalley, Eat' });
+  // The second plan uses what the first one stored.
+  expect(findArticles).toHaveBeenCalledTimes(1);
 });
